@@ -8,20 +8,28 @@ export class RobotController {
     this.group = new THREE.Group();
     this.scene.add(this.group);
 
-    // Initial position & kinematics
-    this.group.position.set(0, 0, 5);
+    // Starting position & kinematics
+    this.group.position.set(0, 0, 6);
     this.velocity = new THREE.Vector3();
-    this.heading = 0; // Radians
+    this.heading = 0; // Radians (0 = facing +Z)
     this.linearSpeed = 0;
     this.angularSpeed = 0;
 
-    // Movement physics parameters
-    this.maxSpeed = 8.0;
+    // Movement parameters
+    this.maxSpeed = 8.5;
     this.acceleration = 16.0;
-    this.deceleration = 12.0;
+    this.deceleration = 18.0;
+    this.brakeForce = 26.0;
     this.turnSpeed = 3.2;
+    this.turnAcceleration = 12.0;
 
-    // Battery system (from 12V 20Ah Jetson BOM)
+    // Wheel animation tracking
+    this.wheelMeshes = [];
+    this.wheelRotation = { left: 0, right: 0 };
+    this.wheelRadius = 0.24;
+    this.trackWidth = 0.96;
+
+    // Battery system
     this.battery = 100.0;
     this.isCharging = false;
 
@@ -29,12 +37,28 @@ export class RobotController {
     this.lidarWaves = [];
     this.lidarCooldown = 0;
 
-    // Sensors
+    // Sensors & Visualizers
     this.lidarMesh = null;
     this.lidarBeam = null;
-    this.cameraSensorLight = null;
+    this.headlight = null;
+    this.sensorRays = [];
 
-    // Robot 3D Mesh
+    // Autonomous Navigation System
+    this.autoMode = 'MANUAL'; // 'MANUAL', 'GOTO', 'PATROL', 'DOCK', 'CMD_SEQUENCE'
+    this.targetWaypoint = null;
+    this.targetName = '';
+    this.commandQueue = [];
+    this.currentCommand = null;
+    this.patrolIndex = 0;
+    this.autoScanPending = false;
+    this.autoScanTimer = 0;
+    this.statusMessage = 'SYSTEM READY [MANUAL]';
+
+    // Visual Path Line
+    this.pathLineMesh = null;
+    this.createPathVisualizer();
+    this.createSensorRaysVisualizer();
+
     this.modelLoaded = false;
     this.loadModel();
     this.createSensorAccessories();
@@ -43,7 +67,7 @@ export class RobotController {
   loadModel() {
     const loader = new GLTFLoader();
 
-    // Fallback procedural chassis while loading or if model needs centering
+    // High-visibility fallback chassis
     this.fallbackMesh = this.createFallbackRobot();
     this.group.add(this.fallbackMesh);
 
@@ -57,28 +81,32 @@ export class RobotController {
         const size = box.getSize(new THREE.Vector3());
         const center = box.getCenter(new THREE.Vector3());
 
-        // Target height ~ 1.2m
-        const targetHeight = 1.4;
+        // Target height ~ 1.5m
+        const targetHeight = 1.5;
         const scaleFactor = targetHeight / Math.max(size.y, 0.1);
         model.scale.setScalar(scaleFactor);
 
-        // Center pivot
+        // Center pivot on base
         model.position.x = -center.x * scaleFactor;
         model.position.y = -box.min.y * scaleFactor;
         model.position.z = -center.z * scaleFactor;
 
+        // Enhance materials for bright day visibility
         model.traverse((child) => {
           if (child.isMesh) {
             child.castShadow = true;
             child.receiveShadow = true;
             if (child.material) {
-              child.material.roughness = 0.4;
-              child.material.metalness = 0.6;
+              child.material.roughness = 0.3;
+              child.material.metalness = 0.7;
+              if (child.material.map) {
+                child.material.map.colorSpace = THREE.SRGBColorSpace;
+              }
             }
           }
         });
 
-        // Replace fallback with loaded GLB
+        // Replace fallback once GLB is attached
         if (this.fallbackMesh) {
           this.group.remove(this.fallbackMesh);
           this.fallbackMesh = null;
@@ -90,7 +118,7 @@ export class RobotController {
       },
       undefined,
       (error) => {
-        console.warn('GLB load error or fallback used:', error);
+        console.warn('GLB load fallback used:', error);
       }
     );
   }
@@ -98,99 +126,200 @@ export class RobotController {
   createFallbackRobot() {
     const group = new THREE.Group();
 
-    // Main Chassis Body (Jetson + Battery Compartment)
-    const bodyGeo = new THREE.BoxGeometry(0.8, 0.7, 0.6);
+    // Sleek White/Silver & Cyber-Cyan Main Body
+    const bodyGeo = new THREE.BoxGeometry(0.85, 0.8, 0.65);
     const bodyMat = new THREE.MeshStandardMaterial({
-      color: 0x1e293b,
+      color: 0xf0f4f8,
       metalness: 0.8,
-      roughness: 0.3
+      roughness: 0.2
     });
     const body = new THREE.Mesh(bodyGeo, bodyMat);
-    body.position.y = 0.5;
+    body.position.y = 0.55;
     body.castShadow = true;
     group.add(body);
 
-    // Front 17-inch Portrait Screen
-    const screenGeo = new THREE.PlaneGeometry(0.45, 0.6);
-    const screenMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff });
+    // Front 23-inch Portrait Screen (Bright glowing cyan UI)
+    const screenGeo = new THREE.PlaneGeometry(0.5, 0.65);
+    const screenMat = new THREE.MeshStandardMaterial({
+      color: 0x00f0ff,
+      emissive: 0x00c8ff,
+      emissiveIntensity: 0.8,
+      roughness: 0.1
+    });
     const screen = new THREE.Mesh(screenGeo, screenMat);
-    screen.position.set(0, 0.55, 0.305);
+    screen.position.set(0, 0.6, 0.33);
     group.add(screen);
 
-    // Left & Right Drive Wheels
-    const wheelGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.12, 24);
-    const wheelMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.9 });
+    // Left & Right Wheels
+    const wheelGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.14, 24);
+    const wheelMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7, metalness: 0.5 });
+    
     const leftWheel = new THREE.Mesh(wheelGeo, wheelMat);
     leftWheel.rotation.z = Math.PI / 2;
-    leftWheel.position.set(-0.46, 0.22, 0);
+    leftWheel.position.set(-0.48, 0.24, 0);
     leftWheel.castShadow = true;
     group.add(leftWheel);
+    this.wheelMeshes.push({ mesh: leftWheel, side: 'left' });
 
     const rightWheel = leftWheel.clone();
-    rightWheel.position.set(0.46, 0.22, 0);
+    rightWheel.position.set(0.48, 0.24, 0);
     group.add(rightWheel);
+    this.wheelMeshes.push({ mesh: rightWheel, side: 'right' });
 
     return group;
   }
 
   createSensorAccessories() {
-    // 1. RPLiDAR A1 Rotating Dome Sensor
-    const lidarGeo = new THREE.CylinderGeometry(0.12, 0.14, 0.12, 16);
+    // 1. RPLiDAR A1 Elevated Dome
+    const lidarGeo = new THREE.CylinderGeometry(0.14, 0.16, 0.14, 20);
     const lidarMat = new THREE.MeshStandardMaterial({
-      color: 0x0a0f1d,
+      color: 0x0f172a,
       metalness: 0.9,
-      roughness: 0.2
+      roughness: 0.1
     });
     this.lidarMesh = new THREE.Mesh(lidarGeo, lidarMat);
-    this.lidarMesh.position.set(0, 1.45, 0);
+    this.lidarMesh.position.set(0, 1.55, 0);
     this.group.add(this.lidarMesh);
 
-    // Laser Ray line emitting from LiDAR
-    const beamGeo = new THREE.ConeGeometry(0.04, 2.5, 8);
+    // Visible Laser Ray
+    const beamGeo = new THREE.ConeGeometry(0.04, 3.0, 8);
     const beamMat = new THREE.MeshBasicMaterial({
       color: 0x00f0ff,
       transparent: true,
-      opacity: 0.6
+      opacity: 0.7
     });
     this.lidarBeam = new THREE.Mesh(beamGeo, beamMat);
     this.lidarBeam.rotation.x = Math.PI / 2;
-    this.lidarBeam.position.set(0, 0, 1.25);
+    this.lidarBeam.position.set(0, 0, 1.5);
     this.lidarMesh.add(this.lidarBeam);
 
-    // Headlight / YOLO camera spotlight
-    this.cameraSensorLight = new THREE.SpotLight(0x00f0ff, 2.5, 18, Math.PI / 4, 0.4, 1.5);
-    this.cameraSensorLight.position.set(0, 1.2, 0.3);
-    this.cameraSensorLight.target.position.set(0, 0.2, 5);
-    this.group.add(this.cameraSensorLight);
-    this.group.add(this.cameraSensorLight.target);
+    // Dual Forward Headlights for crisp vision
+    this.headlight = new THREE.SpotLight(0xffffff, 3.0, 22, Math.PI / 5, 0.3, 1.2);
+    this.headlight.position.set(0, 1.3, 0.35);
+    this.headlight.target.position.set(0, 0.2, 8);
+    this.group.add(this.headlight);
+    this.group.add(this.headlight.target);
+  }
+
+  createPathVisualizer() {
+    const maxPoints = 50;
+    const geometry = new THREE.BufferGeometry();
+    const positions = new Float32Array(maxPoints * 3);
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+
+    const material = new THREE.LineDashedMaterial({
+      color: 0x06d6a0,
+      linewidth: 3,
+      scale: 1,
+      dashSize: 0.6,
+      gapSize: 0.3,
+      transparent: true,
+      opacity: 0.9
+    });
+
+    this.pathLineMesh = new THREE.Line(geometry, material);
+    this.pathLineMesh.computeLineDistances();
+    this.scene.add(this.pathLineMesh);
+    this.pathLineMesh.visible = false;
+  }
+
+  createSensorRaysVisualizer() {
+    this.sensorRayGroup = new THREE.Group();
+    this.scene.add(this.sensorRayGroup);
+
+    const rayAngles = [-0.65, -0.32, 0, 0.32, 0.65]; // 5 forward rays
+    this.sensorRayData = rayAngles.map(angle => {
+      const geo = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3(0, 0, 4.0)
+      ]);
+      const mat = new THREE.LineBasicMaterial({
+        color: 0x00f0ff,
+        transparent: true,
+        opacity: 0.4
+      });
+      const line = new THREE.Line(geo, mat);
+      this.sensorRayGroup.add(line);
+      return { angle, line, mat };
+    });
   }
 
   update(delta, keys, environment, relicManager) {
-    // Handle LiDAR cooldown
     if (this.lidarCooldown > 0) {
       this.lidarCooldown -= delta;
     }
 
-    // Process Driving Input
+    // Process Autonomous Routines & Commands if not pure manual
+    if (this.autoMode !== 'MANUAL') {
+      this.updateAutonomousLogic(delta, environment, relicManager);
+    } else {
+      this.updateManualKinematics(delta, keys, environment);
+      this.pathLineMesh.visible = false;
+    }
+
+    // Update 3D Obstacle Sensor Rays Visualizer
+    this.updateSensorRays(environment);
+
+    // Dynamic Pitch Tilt based on Acceleration
+    const targetPitch = (this.linearSpeed / this.maxSpeed) * -0.05;
+    this.group.rotation.x = THREE.MathUtils.lerp(this.group.rotation.x, targetPitch, 0.1);
+
+    // Rotate RPLiDAR Sensor Dome
+    if (this.lidarMesh) {
+      this.lidarMesh.rotation.y += delta * 15;
+    }
+
+    // Solar Charging Check
+    const distToCharger = this.group.position.distanceTo(environment.chargerPosition);
+    if (distToCharger < 2.8) {
+      if (!this.isCharging) {
+        audio.playRecharge();
+      }
+      this.isCharging = true;
+      this.battery = Math.min(100.0, this.battery + 22.0 * delta);
+    } else {
+      this.isCharging = false;
+      this.battery = Math.max(0, this.battery - 0.018 * delta);
+    }
+
+    // Motor Sound
+    audio.updateMotorSound(this.linearSpeed / this.maxSpeed);
+
+    // LiDAR Wave Expansion
+    this.updateLidarWaves(delta, relicManager);
+  }
+
+  updateManualKinematics(delta, keys, environment) {
     let targetLinear = 0;
     let targetAngular = 0;
 
     if (this.battery > 0) {
-      if (keys.forward) targetLinear += 1;
-      if (keys.backward) targetLinear -= 0.6;
-      if (keys.left) targetAngular += 1;
-      if (keys.right) targetAngular -= 1;
+      if (keys.forward) targetLinear += 1.0;
+      if (keys.backward) targetLinear -= 1.0;
+      // Fixed: Turning Left decreases heading (rotates CCW / towards -X); Turning Right increases heading (rotates CW / towards +X)
+      if (keys.left) targetAngular -= 1.0;
+      if (keys.right) targetAngular += 1.0;
     }
 
-    // Accelerate / Decelerate Linear Speed
-    if (targetLinear !== 0) {
-      this.linearSpeed = THREE.MathUtils.clamp(
-        this.linearSpeed + targetLinear * this.acceleration * delta,
-        -this.maxSpeed * 0.5,
-        this.maxSpeed
-      );
-      this.battery = Math.max(0, this.battery - 0.25 * delta);
+    // Linear Velocity with Differential Acceleration & Active Braking
+    if (targetLinear > 0) {
+      if (this.linearSpeed < 0) {
+        // Active brake before reversing
+        this.linearSpeed = Math.min(0, this.linearSpeed + this.brakeForce * delta);
+      } else {
+        this.linearSpeed = Math.min(this.maxSpeed, this.linearSpeed + this.acceleration * delta);
+      }
+      this.battery = Math.max(0, this.battery - 0.28 * delta);
+    } else if (targetLinear < 0) {
+      if (this.linearSpeed > 0) {
+        // Active brake
+        this.linearSpeed = Math.max(0, this.linearSpeed - this.brakeForce * delta);
+      } else {
+        this.linearSpeed = Math.max(-this.maxSpeed * 0.55, this.linearSpeed - this.acceleration * 0.8 * delta);
+      }
+      this.battery = Math.max(0, this.battery - 0.22 * delta);
     } else {
+      // Smooth Inertia Deceleration
       if (this.linearSpeed > 0) {
         this.linearSpeed = Math.max(0, this.linearSpeed - this.deceleration * delta);
       } else if (this.linearSpeed < 0) {
@@ -198,50 +327,408 @@ export class RobotController {
       }
     }
 
-    // Turn Angular Speed
-    this.angularSpeed = targetAngular * this.turnSpeed;
+    // Angular Speed with Rotational Momentum
+    const targetAngularVel = targetAngular * this.turnSpeed;
+    this.angularSpeed = THREE.MathUtils.lerp(this.angularSpeed, targetAngularVel, delta * this.turnAcceleration);
+
+    // Apply Rotation
     this.heading += this.angularSpeed * delta;
+    // Normalize heading between -PI and PI
+    this.heading = (this.heading + Math.PI) % (2 * Math.PI) - Math.PI;
     this.group.rotation.y = this.heading;
 
-    // Calculate displacement & test collision
-    const moveDist = this.linearSpeed * delta;
+    // Apply Linear Translation with Smooth Sliding Collision
+    this.applyMovementWithCollision(this.linearSpeed * delta, environment);
+
+    // Animate Wheels
+    this.animateWheels(delta);
+  }
+
+  applyMovementWithCollision(moveDist, environment) {
+    if (Math.abs(moveDist) < 0.0001) return;
+
     const forwardVec = new THREE.Vector3(
       Math.sin(this.heading) * moveDist,
       0,
       Math.cos(this.heading) * moveDist
     );
 
-    const nextPos = this.group.position.clone().add(forwardVec);
-    if (!environment.checkCollision(nextPos, 0.8)) {
-      this.group.position.copy(nextPos);
+    const targetPos = this.group.position.clone().add(forwardVec);
+
+    // Try direct movement
+    if (!environment.checkCollision(targetPos, 0.85)) {
+      this.group.position.copy(targetPos);
+      return;
+    }
+
+    // Slide along X
+    const posX = this.group.position.clone().add(new THREE.Vector3(forwardVec.x, 0, 0));
+    if (!environment.checkCollision(posX, 0.85)) {
+      this.group.position.copy(posX);
+      return;
+    }
+
+    // Slide along Z
+    const posZ = this.group.position.clone().add(new THREE.Vector3(0, 0, forwardVec.z));
+    if (!environment.checkCollision(posZ, 0.85)) {
+      this.group.position.copy(posZ);
+      return;
+    }
+
+    // Hard collision stop
+    this.linearSpeed = 0;
+  }
+
+  animateWheels(delta) {
+    const v = this.linearSpeed;
+    const w = this.angularSpeed;
+
+    // Differential wheel linear speeds: vL = v - w*(L/2), vR = v + w*(L/2)
+    const vL = v - w * (this.trackWidth / 2);
+    const vR = v + w * (this.trackWidth / 2);
+
+    this.wheelRotation.left += (vL / this.wheelRadius) * delta;
+    this.wheelRotation.right += (vR / this.wheelRadius) * delta;
+
+    this.wheelMeshes.forEach(wItem => {
+      if (wItem.mesh) {
+        const rot = wItem.side === 'left' ? this.wheelRotation.left : this.wheelRotation.right;
+        wItem.mesh.rotation.x = rot;
+      }
+    });
+  }
+
+  updateSensorRays(environment) {
+    if (!this.sensorRayGroup) return;
+
+    this.sensorRayGroup.position.copy(this.group.position);
+    this.sensorRayGroup.position.y = 0.5;
+
+    const rayDist = 4.0;
+    this.sensorRayData.forEach(({ angle, line, mat }) => {
+      const totalAngle = this.heading + angle;
+      const endLocal = new THREE.Vector3(
+        Math.sin(angle) * rayDist,
+        0,
+        Math.cos(angle) * rayDist
+      );
+
+      const endWorld = new THREE.Vector3(
+        this.group.position.x + Math.sin(totalAngle) * rayDist,
+        0.5,
+        this.group.position.z + Math.cos(totalAngle) * rayDist
+      );
+
+      const hasObstacle = environment.checkCollision(endWorld, 0.5);
+
+      const posAttr = line.geometry.attributes.position;
+      posAttr.setXYZ(0, 0, 0, 0);
+      posAttr.setXYZ(1, endLocal.x, 0, endLocal.z);
+      posAttr.needsUpdate = true;
+
+      line.rotation.y = this.heading;
+
+      if (hasObstacle) {
+        mat.color.setHex(0xef476f); // Red on obstacle
+        mat.opacity = 0.85;
+      } else {
+        mat.color.setHex(0x00f0ff); // Cyan clear
+        mat.opacity = 0.35;
+      }
+    });
+  }
+
+  // ==========================================
+  // AUTONOMOUS NAVIGATION & SCRIPTED COMMANDS
+  // ==========================================
+
+  setAutonomousDestination(target, name = 'Target Waypoint') {
+    this.targetWaypoint = target.clone();
+    this.targetName = name;
+    this.autoMode = 'GOTO';
+    this.statusMessage = `AUTONOMOUS: NAVIGATING TO ${name.toUpperCase()}`;
+    this.updatePathLine();
+  }
+
+  startAutonomousPatrol(relicManager) {
+    this.autoMode = 'PATROL';
+    this.patrolIndex = 0;
+    this.statusMessage = 'AUTONOMOUS: HERITAGE PATROL TOUR STARTED';
+    this.nextPatrolWaypoint(relicManager);
+  }
+
+  startAutonomousDocking(environment) {
+    this.targetWaypoint = environment.chargerPosition.clone();
+    this.targetName = 'Solar Charging Station';
+    this.autoMode = 'DOCK';
+    this.statusMessage = 'AUTONOMOUS: DOCKING AT SOLAR CHARGER';
+    this.updatePathLine();
+  }
+
+  cancelAutonomous() {
+    this.autoMode = 'MANUAL';
+    this.targetWaypoint = null;
+    this.commandQueue = [];
+    this.currentCommand = null;
+    this.linearSpeed = 0;
+    this.angularSpeed = 0;
+    this.statusMessage = 'MANUAL CONTROL ACTIVE';
+    this.pathLineMesh.visible = false;
+  }
+
+  nextPatrolWaypoint(relicManager) {
+    // Find next unarchived relic
+    const unarchived = relicManager.relics.filter(r => !r.archived);
+    if (unarchived.length === 0) {
+      this.statusMessage = 'AUTONOMOUS: ALL RELICS DOCUMENTED! RETURNING TO BASE...';
+      this.autoMode = 'DOCK';
+      this.targetWaypoint = new THREE.Vector3(0, 0, 0);
+      this.updatePathLine();
+      return;
+    }
+
+    const nextRelic = unarchived[this.patrolIndex % unarchived.length];
+    this.patrolIndex++;
+    this.targetWaypoint = nextRelic.position.clone();
+    this.targetName = nextRelic.data.name;
+    this.statusMessage = `AUTONOMOUS PATROL: NEXT TARGET -> ${nextRelic.data.name}`;
+    this.updatePathLine();
+  }
+
+  updateAutonomousLogic(delta, environment, relicManager) {
+    // Check if processing a command queue
+    if (this.autoMode === 'CMD_SEQUENCE') {
+      this.processCommandQueue(delta, environment, relicManager);
+      return;
+    }
+
+    if (!this.targetWaypoint) {
+      this.cancelAutonomous();
+      return;
+    }
+
+    // Auto-scan handling when at a relic
+    if (this.autoScanPending) {
+      this.linearSpeed = 0;
+      this.angularSpeed = 0;
+      this.autoScanTimer += delta;
+      if (this.autoScanTimer > 2.2) {
+        this.autoScanPending = false;
+        this.autoScanTimer = 0;
+        if (this.autoMode === 'PATROL') {
+          this.nextPatrolWaypoint(relicManager);
+        } else {
+          this.statusMessage = `AUTONOMOUS: REACHED ${this.targetName.toUpperCase()}`;
+          this.cancelAutonomous();
+        }
+      }
+      return;
+    }
+
+    const currentPos = this.group.position;
+    const dx = this.targetWaypoint.x - currentPos.x;
+    const dz = this.targetWaypoint.z - currentPos.z;
+    const dist = Math.hypot(dx, dz);
+
+    // Update Path Line visualizer
+    this.updatePathLine();
+
+    // Check Waypoint Arrival
+    const arrivalThreshold = (this.autoMode === 'DOCK') ? 1.5 : 3.8;
+    if (dist < arrivalThreshold) {
+      this.linearSpeed = 0;
+      this.angularSpeed = 0;
+
+      if (this.autoMode === 'PATROL' || this.autoMode === 'GOTO') {
+        // Emit 360 LiDAR scan and OCR archive
+        this.triggerLidarPulse(relicManager);
+        this.autoScanPending = true;
+        this.statusMessage = `AUTONOMOUS: SCANNING & ARCHIVING ${this.targetName.toUpperCase()}...`;
+        return;
+      }
+
+      if (this.autoMode === 'DOCK') {
+        this.statusMessage = 'AUTONOMOUS: DOCKED AT SOLAR CHARGER [CHARGING]';
+        this.autoMode = 'MANUAL';
+        this.pathLineMesh.visible = false;
+        return;
+      }
+    }
+
+    // Angle to target
+    const targetAngle = Math.atan2(dx, dz);
+    let angleDiff = targetAngle - this.heading;
+    // Normalize to [-PI, PI]
+    angleDiff = (angleDiff + Math.PI) % (2 * Math.PI) - Math.PI;
+
+    // Obstacle Avoidance calculation via virtual raycasts
+    let avoidanceAngle = 0;
+    const checkAngles = [-0.5, 0, 0.5];
+    for (const ca of checkAngles) {
+      const probeAngle = this.heading + ca;
+      const probePos = currentPos.clone().add(new THREE.Vector3(
+        Math.sin(probeAngle) * 3.2,
+        0,
+        Math.cos(probeAngle) * 3.2
+      ));
+      if (environment.checkCollision(probePos, 0.8)) {
+        avoidanceAngle += (ca <= 0 ? 0.9 : -0.9);
+      }
+    }
+
+    const finalTargetAngle = angleDiff + avoidanceAngle;
+
+    // Steering controller
+    if (Math.abs(finalTargetAngle) > 0.15) {
+      this.angularSpeed = Math.sign(finalTargetAngle) * Math.min(this.turnSpeed, Math.abs(finalTargetAngle) * 3.0);
     } else {
-      this.linearSpeed = 0; // Halt on obstacle
+      this.angularSpeed = 0;
     }
 
-    // Pitch tilt for realistic acceleration feel
-    const targetPitch = (this.linearSpeed / this.maxSpeed) * -0.06;
-    this.group.rotation.x = THREE.MathUtils.lerp(this.group.rotation.x, targetPitch, 0.1);
+    this.heading += this.angularSpeed * delta;
+    this.heading = (this.heading + Math.PI) % (2 * Math.PI) - Math.PI;
+    this.group.rotation.y = this.heading;
 
-    // Rotate RPLiDAR dome
-    if (this.lidarMesh) {
-      this.lidarMesh.rotation.y += delta * 12; // Rapid 360 rotation
+    // Forward drive controller (slow down if not aligned or near target)
+    const alignmentFactor = Math.max(0, Math.cos(finalTargetAngle));
+    const targetSpeed = Math.min(this.maxSpeed * 0.75, dist * 1.5) * alignmentFactor;
+
+    this.linearSpeed = THREE.MathUtils.lerp(this.linearSpeed, targetSpeed, delta * 4.0);
+    this.applyMovementWithCollision(this.linearSpeed * delta, environment);
+    this.animateWheels(delta);
+
+    this.battery = Math.max(0, this.battery - 0.22 * delta);
+  }
+
+  updatePathLine() {
+    if (!this.pathLineMesh || !this.targetWaypoint) return;
+    this.pathLineMesh.visible = true;
+
+    const currentPos = this.group.position;
+    const posAttr = this.pathLineMesh.geometry.attributes.position;
+
+    // Interpolate 10 points between robot and target
+    const steps = 10;
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const px = THREE.MathUtils.lerp(currentPos.x, this.targetWaypoint.x, t);
+      const pz = THREE.MathUtils.lerp(currentPos.z, this.targetWaypoint.z, t);
+      posAttr.setXYZ(i, px, 0.05, pz);
     }
 
-    // Check Solar Charging Station
-    const distToCharger = this.group.position.distanceTo(environment.chargerPosition);
-    if (distToCharger < 2.5) {
-      this.isCharging = true;
-      this.battery = Math.min(100.0, this.battery + 18.0 * delta);
-    } else {
-      this.isCharging = false;
-      this.battery = Math.max(0, this.battery - 0.02 * delta); // Idle drain
+    posAttr.needsUpdate = true;
+    this.pathLineMesh.geometry.setDrawRange(0, steps + 1);
+  }
+
+  // ==========================================
+  // ROBOTIC CLI COMMAND EXECUTOR
+  // ==========================================
+
+  executeCommandString(cmdStr, environment, relicManager) {
+    const raw = cmdStr.trim().toLowerCase();
+    if (!raw) return { success: false, msg: 'Empty command.' };
+
+    const parts = raw.split(/\s+/);
+    const cmd = parts[0];
+    const arg1 = parts[1];
+    const arg2 = parts[2];
+
+    if (cmd === 'help') {
+      return {
+        success: true,
+        msg: `Commands: forward <m>, back <m>, turn <deg>, goto <relic/x z>, patrol, dock, scan, reset, stop`
+      };
     }
 
-    // Update Motor Audio
-    audio.updateMotorSound(this.linearSpeed / this.maxSpeed);
+    if (cmd === 'stop' || cmd === 'cancel') {
+      this.cancelAutonomous();
+      return { success: true, msg: 'Autonomous execution stopped. Manual mode active.' };
+    }
 
-    // Update Expanding LiDAR Waves
-    this.updateLidarWaves(delta, relicManager);
+    if (cmd === 'patrol' || cmd === 'explore') {
+      this.startAutonomousPatrol(relicManager);
+      return { success: true, msg: 'Started autonomous heritage exploration patrol.' };
+    }
+
+    if (cmd === 'dock' || cmd === 'charge' || cmd === 'home') {
+      this.startAutonomousDocking(environment);
+      return { success: true, msg: 'Autonomous docking route planned to Solar Station.' };
+    }
+
+    if (cmd === 'scan' || cmd === 'lidar') {
+      const pulsed = this.triggerLidarPulse(relicManager);
+      return {
+        success: pulsed,
+        msg: pulsed ? 'LiDAR 360° scan pulse emitted.' : 'Scan failed: Low battery or cooling down.'
+      };
+    }
+
+    if (cmd === 'reset') {
+      this.resetPosition();
+      return { success: true, msg: 'Robot repositioned to starting coordinates.' };
+    }
+
+    // Relative movement commands: forward <dist>, back <dist>, turn <deg>
+    if (cmd === 'forward' || cmd === 'fwd') {
+      const dist = parseFloat(arg1) || 3.0;
+      const targetPos = this.group.position.clone().add(new THREE.Vector3(
+        Math.sin(this.heading) * dist,
+        0,
+        Math.cos(this.heading) * dist
+      ));
+      this.setAutonomousDestination(targetPos, `Forward ${dist}m`);
+      return { success: true, msg: `Moving forward ${dist} meters.` };
+    }
+
+    if (cmd === 'backward' || cmd === 'back') {
+      const dist = parseFloat(arg1) || 3.0;
+      const targetPos = this.group.position.clone().add(new THREE.Vector3(
+        -Math.sin(this.heading) * dist,
+        0,
+        -Math.cos(this.heading) * dist
+      ));
+      this.setAutonomousDestination(targetPos, `Reverse ${dist}m`);
+      return { success: true, msg: `Reversing ${dist} meters.` };
+    }
+
+    if (cmd === 'turn' || cmd === 'left' || cmd === 'right') {
+      let deg = parseFloat(arg1) || 90;
+      if (cmd === 'left') deg = -Math.abs(deg);
+      if (cmd === 'right') deg = Math.abs(deg);
+      const rad = THREE.MathUtils.degToRad(deg);
+      this.heading += rad;
+      this.heading = (this.heading + Math.PI) % (2 * Math.PI) - Math.PI;
+      this.group.rotation.y = this.heading;
+      return { success: true, msg: `Turned ${deg}° (Heading: ${Math.round(THREE.MathUtils.radToDeg(this.heading))}°)` };
+    }
+
+    if (cmd === 'goto' || cmd === 'nav') {
+      if (!arg1) return { success: false, msg: 'Specify relic name (e.g. "goto nataraja") or coordinates "goto 10 -15"' };
+
+      // Check numeric coordinates: goto 12 -18
+      const x = parseFloat(arg1);
+      const z = parseFloat(arg2);
+      if (!isNaN(x) && !isNaN(z)) {
+        this.setAutonomousDestination(new THREE.Vector3(x, 0, z), `Coords (${x}, ${z})`);
+        return { success: true, msg: `Navigating to coordinates (${x}, ${z}).` };
+      }
+
+      // Check relic name lookup
+      const query = parts.slice(1).join(' ');
+      const match = relicManager.relics.find(r =>
+        r.data.name.toLowerCase().includes(query) ||
+        r.data.id.toLowerCase().includes(query)
+      );
+
+      if (match) {
+        this.setAutonomousDestination(match.position, match.data.name);
+        return { success: true, msg: `Navigating to ${match.data.name}...` };
+      } else {
+        return { success: false, msg: `Relic matching "${query}" not found in database.` };
+      }
+    }
+
+    return { success: false, msg: `Unknown command "${cmd}". Type "help" for command list.` };
   }
 
   triggerLidarPulse(relicManager) {
@@ -251,27 +738,27 @@ export class RobotController {
     this.battery = Math.max(0, this.battery - 2.5);
     audio.playLidarPulse();
 
-    // Create 3D Cylindrical Laser Wave Ring
-    const waveGeo = new THREE.RingGeometry(0.2, 0.6, 48);
+    // High-visibility bright cyan wave ring
+    const waveGeo = new THREE.RingGeometry(0.3, 0.8, 64);
     const waveMat = new THREE.MeshBasicMaterial({
       color: 0x00f0ff,
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.9
+      opacity: 0.95
     });
     const waveMesh = new THREE.Mesh(waveGeo, waveMat);
     waveMesh.rotation.x = -Math.PI / 2;
     waveMesh.position.copy(this.group.position);
-    waveMesh.position.y = 0.25;
+    waveMesh.position.y = 0.3;
     this.scene.add(waveMesh);
 
     this.lidarWaves.push({
       mesh: waveMesh,
       radius: 0.5,
-      maxRadius: 28.0,
+      maxRadius: 30.0,
       center: this.group.position.clone(),
-      opacity: 0.9,
-      speed: 24.0
+      opacity: 0.95,
+      speed: 26.0
     });
 
     return true;
@@ -286,7 +773,6 @@ export class RobotController {
       wave.mesh.scale.set(wave.radius, wave.radius, 1);
       wave.mesh.material.opacity = Math.max(0, wave.opacity);
 
-      // Check relic intersection
       relicManager.triggerLidarHighlight(wave.center, wave.radius, performance.now() / 1000);
 
       if (wave.radius >= wave.maxRadius) {
@@ -299,7 +785,8 @@ export class RobotController {
   }
 
   resetPosition() {
-    this.group.position.set(0, 0, 5);
+    this.cancelAutonomous();
+    this.group.position.set(0, 0, 6);
     this.linearSpeed = 0;
     this.angularSpeed = 0;
     this.heading = 0;

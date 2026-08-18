@@ -15,6 +15,13 @@ export class UIManager {
     this.dialogueText = document.getElementById('dialogue-text');
     this.toast = document.getElementById('toast');
     this.camName = document.getElementById('cam-name');
+    this.autoStatusBadge = document.getElementById('auto-status-badge');
+
+    // Terminal / CLI Elements
+    this.cliContainer = document.getElementById('cli-container');
+    this.cliInput = document.getElementById('cli-input');
+    this.cliOutput = document.getElementById('cli-output');
+    this.cliCloseBtn = document.getElementById('cli-close-btn');
 
     // Modals
     this.archiveModal = document.getElementById('archive-modal');
@@ -46,6 +53,37 @@ export class UIManager {
 
     if (this.modalCloseBtn) this.modalCloseBtn.onclick = closeModal;
     if (this.modalConfirmBtn) this.modalConfirmBtn.onclick = closeModal;
+
+    if (this.cliCloseBtn) {
+      this.cliCloseBtn.onclick = () => {
+        this.toggleCli(false);
+      };
+    }
+  }
+
+  toggleCli(forceState = null) {
+    if (!this.cliContainer) return;
+    const shouldOpen = forceState !== null ? forceState : this.cliContainer.classList.contains('hidden');
+    if (shouldOpen) {
+      this.cliContainer.classList.remove('hidden');
+      if (this.cliInput) {
+        this.cliInput.focus();
+      }
+    } else {
+      this.cliContainer.classList.add('hidden');
+      if (this.cliInput) {
+        this.cliInput.blur();
+      }
+    }
+  }
+
+  logCli(msg, type = 'info') {
+    if (!this.cliOutput) return;
+    const line = document.createElement('div');
+    line.className = `cli-line cli-${type}`;
+    line.textContent = `> ${msg}`;
+    this.cliOutput.appendChild(line);
+    this.cliOutput.scrollTop = this.cliOutput.scrollHeight;
   }
 
   updateHUD(robot, relicManager) {
@@ -64,6 +102,16 @@ export class UIManager {
         this.batteryFill.style.background = '#ffb703';
       } else {
         this.batteryFill.style.background = '#ef476f';
+      }
+    }
+
+    // Auto Status Badge
+    if (this.autoStatusBadge) {
+      this.autoStatusBadge.textContent = robot.statusMessage || (robot.autoMode !== 'MANUAL' ? `AUTONOMOUS [${robot.autoMode}]` : 'MANUAL CONTROL');
+      if (robot.autoMode !== 'MANUAL') {
+        this.autoStatusBadge.className = 'auto-badge active';
+      } else {
+        this.autoStatusBadge.className = 'auto-badge';
       }
     }
 

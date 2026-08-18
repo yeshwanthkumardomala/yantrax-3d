@@ -7,7 +7,7 @@
   <meta name="description" content="An autonomous robotic 3D heritage preservation game featuring Yantrax - Robots That Remember What Time Forgets." />
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;800;900&family=Rajdhani:wght@500;600;700&family=Inter:wght@300;400;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;800;900&family=Rajdhani:wght@500;600;700&family=Inter:wght@300;400;600&family=Fira+Code:wght@400;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
@@ -44,7 +44,7 @@
       <div class="specs-grid">
         <div class="spec-item"><span class="spec-label">CORE</span><span class="spec-val">Jetson Orin 8GB</span></div>
         <div class="spec-item"><span class="spec-label">PERCEPTION</span><span class="spec-val">RPLidar A1 + YOLOv8</span></div>
-        <div class="spec-item"><span class="spec-label">VOICE AI</span><span class="spec-val">Piper TTS + Whisper</span></div>
+        <div class="spec-item"><span class="spec-label">AUTONOMY</span><span class="spec-val">SLAM Waypoint Nav + CLI</span></div>
         <div class="spec-item"><span class="spec-label">THEME</span><span class="spec-val">WRO 2026 Robots & Culture</span></div>
       </div>
 
@@ -81,6 +81,7 @@
           <span class="mission-label">ACTIVE MISSION:</span>
           <span class="mission-name">ANCIENT HAMPI RUINS EXPLORATION</span>
         </div>
+        <div id="auto-status-badge" class="auto-badge">MANUAL CONTROL ACTIVE</div>
         <div class="relic-counter">
           <span>RELICS ARCHIVED:</span>
           <span id="relic-count" class="counter-highlight">0 / 6</span>
@@ -131,20 +132,26 @@
     <!-- Notification Toast -->
     <div id="toast" class="hud-toast hidden"></div>
 
-    <!-- Bottom Controls & Key Guides -->
+    <!-- Bottom Controls & Autonomous Command Bar -->
     <footer class="hud-footer">
       <div class="controls-guide">
-        <div class="key-pill"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>Drive</span></div>
+        <div class="key-pill"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>Drive (Corrected)</span></div>
         <div class="key-pill"><kbd>SPACE</kbd> / <kbd>E</kbd><span>LiDAR Wave</span></div>
         <div class="key-pill"><kbd>F</kbd><span>AI Scan / Archive</span></div>
-        <div class="key-pill"><kbd>C</kbd><span>Switch Camera</span></div>
-        <div class="key-pill"><kbd>R</kbd><span>Reset Robot</span></div>
+        <div class="key-pill"><kbd>/</kbd> or <kbd>T</kbd><span>Robotic CLI</span></div>
+        <div class="key-pill"><kbd>P</kbd><span>Auto-Patrol</span></div>
+        <div class="key-pill"><kbd>H</kbd><span>Auto-Dock</span></div>
+        <div class="key-pill"><kbd>C</kbd><span>Cam</span></div>
       </div>
 
       <div class="view-controls">
+        <button id="auto-patrol-btn" class="hud-btn auto-action-btn" title="Launch full autonomous heritage scan tour">🤖 AUTO PATROL [P]</button>
+        <button id="auto-dock-btn" class="hud-btn auto-action-btn" title="Autonomous navigation to Solar Charger">⚡ AUTO DOCK [H]</button>
+        <button id="cli-toggle-btn" class="hud-btn highlight-btn" title="Open Interactive Robot Terminal">⌨️ CLI [ / ]</button>
         <button id="cam-btn" class="hud-btn" title="Change Camera View">📷 CAM (<span id="cam-name">3RD</span>)</button>
-        <button id="lidar-btn" class="hud-btn pulse-btn" title="Emit LiDAR SLAM Wave">📡 LIDAR WAVE [SPACE]</button>
+        <button id="lidar-btn" class="hud-btn pulse-btn" title="Emit LiDAR SLAM Wave">📡 LIDAR WAVE</button>
         <button id="journal-btn" class="hud-btn" title="View Heritage Archive">📜 ARCHIVE (<span id="journal-count">0</span>)</button>
+        <button id="stop-btn" class="hud-btn danger-btn" title="Stop Autonomous Action / Return to Manual">🛑 STOP</button>
       </div>
     </footer>
 
@@ -154,8 +161,43 @@
         <div id="joystick-knob" class="joystick-knob"></div>
       </div>
       <div class="mobile-actions">
+        <button id="mobile-patrol-btn" class="mobile-action-btn">🤖<br><span>AUTO</span></button>
+        <button id="mobile-cli-btn" class="mobile-action-btn">⌨️<br><span>CLI</span></button>
         <button id="mobile-lidar-btn" class="mobile-action-btn">📡<br><span>LIDAR</span></button>
         <button id="mobile-scan-btn" class="mobile-action-btn primary-btn">🔍<br><span>SCAN</span></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Interactive Robotic Command Line Interface (CLI) Drawer -->
+  <div id="cli-container" class="cli-modal-overlay hidden">
+    <div class="cli-window">
+      <div class="cli-header">
+        <div class="cli-title">
+          <span class="cli-icon">&#9658;</span> YANTRAX ROS2 COMMAND CONSOLE & AUTONOMOUS DISPATCHER
+        </div>
+        <button id="cli-close-btn" class="cli-close">&times;</button>
+      </div>
+      <div id="cli-output" class="cli-output">
+        <div class="cli-line cli-system">[YANTRAX-01 KINEMATICS & ROS2 DISPATCHER ONLINE]</div>
+        <div class="cli-line cli-info">Type commands below or click suggestions. Type "help" for full command reference.</div>
+        <div class="cli-line cli-info">Examples: "forward 5", "turn 90", "left 45", "goto nataraja", "goto ashoka", "patrol", "dock", "scan"</div>
+      </div>
+      <div class="cli-quick-bar">
+        <button class="cli-pill-btn" data-cmd="patrol">🤖 patrol</button>
+        <button class="cli-pill-btn" data-cmd="dock">⚡ dock</button>
+        <button class="cli-pill-btn" data-cmd="scan">📡 scan</button>
+        <button class="cli-pill-btn" data-cmd="goto nataraja">📍 goto nataraja</button>
+        <button class="cli-pill-btn" data-cmd="goto ashoka">📍 goto ashoka</button>
+        <button class="cli-pill-btn" data-cmd="goto chariot">📍 goto chariot</button>
+        <button class="cli-pill-btn" data-cmd="forward 6">⬆️ forward 6m</button>
+        <button class="cli-pill-btn" data-cmd="turn 90">🔄 turn 90°</button>
+        <button class="cli-pill-btn" data-cmd="stop">🛑 stop</button>
+      </div>
+      <div class="cli-input-wrap">
+        <span class="cli-prompt">yantrax@orin-ros2:~$</span>
+        <input type="text" id="cli-input" class="cli-input" placeholder="Enter command (e.g., 'goto nataraja', 'forward 8', 'patrol')..." autocomplete="off" />
+        <button id="cli-send-btn" class="cli-send-btn">EXECUTE</button>
       </div>
     </div>
   </div>

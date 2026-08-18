@@ -4,43 +4,134 @@ export class Environment {
   constructor(scene) {
     this.scene = scene;
     this.colliders = [];
-    this.torches = [];
+    this.trees = [];
     this.chargerPosition = new THREE.Vector3(0, 0, 0);
 
-    this.createGround();
-    this.createPillarsAndArches();
+    this.createSky();
+    this.setupBrightDayLighting();
+    this.createCourtyardGround();
+    this.createTempleArchitecture();
     this.createSolarChargingStation();
-    this.createTorches();
-    this.createAtmosphericParticles();
-    this.setupLighting();
+    this.createVegetation();
   }
 
-  createGround() {
-    // 1. Main Ground Plane
-    const groundGeo = new THREE.PlaneGeometry(80, 80, 40, 40);
+  createSky() {
+    // Beautiful Bright Sunny Sky Dome
+    const vertexShader = `
+      varying vec3 vWorldPosition;
+      void main() {
+        vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+        vWorldPosition = worldPosition.xyz;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `;
+
+    const fragmentShader = `
+      uniform vec3 topColor;
+      uniform vec3 bottomColor;
+      uniform float offset;
+      uniform float exponent;
+      varying vec3 vWorldPosition;
+      void main() {
+        float h = normalize(vWorldPosition + offset).y;
+        gl_FragColor = vec4(mix(bottomColor, topColor, max(pow(max(h, 0.0), exponent), 0.0)), 1.0);
+      }
+    `;
+
+    const uniforms = {
+      topColor: { value: new THREE.Color(0x3898ec) }, // Vivid Sky Blue
+      bottomColor: { value: new THREE.Color(0xeef6ff) }, // Bright Horizon
+      offset: { value: 33 },
+      exponent: { value: 0.6 }
+    };
+
+    const skyGeo = new THREE.SphereGeometry(180, 32, 15);
+    const skyMat = new THREE.ShaderMaterial({
+      vertexShader,
+      fragmentShader,
+      uniforms,
+      side: THREE.BackSide
+    });
+
+    const sky = new THREE.Mesh(skyGeo, skyMat);
+    this.scene.add(sky);
+
+    // Sunny, light distance mist
+    this.scene.fog = new THREE.Fog(0xd8ecff, 40, 150);
+  }
+
+  setupBrightDayLighting() {
+    // 1. Hemisphere Light for natural ambient bounce (Sky blue + Sand warm bounce)
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0xd4c4a8, 1.2);
+    hemiLight.position.set(0, 50, 0);
+    this.scene.add(hemiLight);
+
+    // 2. Primary Warm Golden Sunlight with crisp high-res shadows
+    const sunLight = new THREE.DirectionalLight(0xfffaed, 2.4);
+    sunLight.position.set(35, 55, 30);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.width = 2048;
+    sunLight.shadow.mapSize.height = 2048;
+    sunLight.shadow.camera.near = 10;
+    sunLight.shadow.camera.far = 130;
+    sunLight.shadow.camera.left = -45;
+    sunLight.shadow.camera.right = 45;
+    sunLight.shadow.camera.top = 45;
+    sunLight.shadow.camera.bottom = -45;
+    sunLight.shadow.bias = -0.0005;
+    this.scene.add(sunLight);
+
+    // 3. Fill sun bounce light from opposite side
+    const fillLight = new THREE.DirectionalLight(0x90c5fa, 0.8);
+    fillLight.position.set(-30, 25, -30);
+    this.scene.add(fillLight);
+  }
+
+  createCourtyardGround() {
+    // 1. Main Courtyard Sandstone Floor
+    const groundGeo = new THREE.PlaneGeometry(90, 90, 45, 45);
     const groundMat = new THREE.MeshStandardMaterial({
-      color: 0x181e28,
-      roughness: 0.85,
-      metalness: 0.15
+      color: 0xdfd3be, // Warm sandstone
+      roughness: 0.75,
+      metalness: 0.1
     });
     const ground = new THREE.Mesh(groundGeo, groundMat);
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
     this.scene.add(ground);
 
-    // 2. Stone Tile Grid Floor Inlay
-    const gridHelper = new THREE.GridHelper(80, 40, 0x00f0ff, 0x1f2e45);
+    // 2. Central Stone Pathway (Cross Layout)
+    const pathMat = new THREE.MeshStandardMaterial({
+      color: 0xbaa892, // Darker paved stone
+      roughness: 0.65,
+      metalness: 0.15
+    });
+
+    const pathH = new THREE.Mesh(new THREE.PlaneGeometry(80, 8), pathMat);
+    pathH.rotation.x = -Math.PI / 2;
+    pathH.position.y = 0.015;
+    pathH.receiveShadow = true;
+    this.scene.add(pathH);
+
+    const pathV = new THREE.Mesh(new THREE.PlaneGeometry(8, 80), pathMat);
+    pathV.rotation.x = -Math.PI / 2;
+    pathV.position.y = 0.015;
+    pathV.receiveShadow = true;
+    this.scene.add(pathV);
+
+    // 3. Subtle grid lines for SLAM laser reference
+    const gridHelper = new THREE.GridHelper(80, 40, 0x3898ec, 0x8898aa);
     gridHelper.position.y = 0.02;
     this.scene.add(gridHelper);
 
-    // 3. Ancient Temple Boundary Wall Outer Colliders
+    // 4. Perimeter Stone Boundary Walls with decorative battlements
     const wallMat = new THREE.MeshStandardMaterial({
-      color: 0x111622,
-      roughness: 0.9,
-      metalness: 0.1
+      color: 0xc8bba6,
+      roughness: 0.7,
+      metalness: 0.15
     });
 
-    const createWall = (x, z, width, depth, height = 4) => {
+    const createWall = (x, z, width, depth, height = 3.5) => {
       const geo = new THREE.BoxGeometry(width, height, depth);
       const wall = new THREE.Mesh(geo, wallMat);
       wall.position.set(x, height / 2, z);
@@ -50,209 +141,173 @@ export class Environment {
       this.colliders.push(new THREE.Box3().setFromObject(wall));
     };
 
-    // Perimeter walls (80x80 arena)
-    createWall(0, -40, 80, 2);
-    createWall(0, 40, 80, 2);
-    createWall(-40, 0, 2, 80);
-    createWall(40, 0, 2, 80);
+    createWall(0, -42, 84, 3);
+    createWall(0, 42, 84, 3);
+    createWall(-42, 0, 3, 84);
+    createWall(42, 0, 3, 84);
   }
 
-  createPillarsAndArches() {
-    const pillarGeo = new THREE.CylinderGeometry(0.7, 0.8, 7, 12);
-    const capitalGeo = new THREE.BoxGeometry(2, 0.6, 2);
-    const pillarMat = new THREE.MeshStandardMaterial({
-      color: 0x2c3848,
-      roughness: 0.8,
+  createTempleArchitecture() {
+    const stoneMat = new THREE.MeshStandardMaterial({
+      color: 0xd6c7b0,
+      roughness: 0.65,
       metalness: 0.2
     });
+    const carvedTrimMat = new THREE.MeshStandardMaterial({
+      color: 0xa8967e,
+      roughness: 0.5,
+      metalness: 0.3
+    });
 
+    // 1. Classical Indian Temple Pillars (Carved square base + Fluted shaft + Capital)
     const pillarPositions = [
-      { x: -8, z: -8 }, { x: 8, z: -8 },
-      { x: -8, z: 8 },  { x: 8, z: 8 },
-      { x: -24, z: -16 }, { x: -24, z: 16 },
-      { x: 24, z: -16 },  { x: 24, z: 16 },
-      { x: -16, z: -24 }, { x: 16, z: -24 },
-      { x: -16, z: 24 },  { x: 16, z: 24 },
-      { x: -28, z: 0 },   { x: 28, z: 0 }
+      { x: -10, z: -10 }, { x: 10, z: -10 },
+      { x: -10, z: 10 },  { x: 10, z: 10 },
+      { x: -26, z: -18 }, { x: -26, z: 18 },
+      { x: 26, z: -18 },  { x: 26, z: 18 },
+      { x: -18, z: -26 }, { x: 18, z: -26 },
+      { x: -18, z: 26 },  { x: 18, z: 26 },
+      { x: -30, z: 0 },   { x: 30, z: 0 }
     ];
 
     pillarPositions.forEach(pos => {
       const group = new THREE.Group();
       group.position.set(pos.x, 0, pos.z);
 
-      const shaft = new THREE.Mesh(pillarGeo, pillarMat);
-      shaft.position.y = 3.5;
+      // Base
+      const base = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.8, 2.0), carvedTrimMat);
+      base.position.y = 0.4;
+      base.castShadow = true;
+      base.receiveShadow = true;
+      group.add(base);
+
+      // Shaft
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.75, 6.5, 16), stoneMat);
+      shaft.position.y = 3.65;
       shaft.castShadow = true;
       shaft.receiveShadow = true;
       group.add(shaft);
 
-      const base = new THREE.Mesh(capitalGeo, pillarMat);
-      base.position.y = 0.3;
-      base.castShadow = true;
-      group.add(base);
-
-      const top = new THREE.Mesh(capitalGeo, pillarMat);
-      top.position.y = 7;
-      top.castShadow = true;
-      group.add(top);
+      // Ornate Capital (Lotus Bracket)
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.8, 2.2), carvedTrimMat);
+      cap.position.y = 7.3;
+      cap.castShadow = true;
+      group.add(cap);
 
       this.scene.add(group);
-
-      // Add cylinder collider for robot
-      const box = new THREE.Box3().setFromObject(group);
-      this.colliders.push(box);
+      this.colliders.push(new THREE.Box3().setFromObject(group));
     });
 
-    // Archway structures
-    const archGeo = new THREE.BoxGeometry(16, 0.8, 1.6);
-    [-8, 8].forEach(z => {
-      const arch = new THREE.Mesh(archGeo, pillarMat);
-      arch.position.set(0, 7, z);
+    // 2. Grand Torana Archways (Indian Heritage Gateway)
+    [-10, 10].forEach(z => {
+      const arch = new THREE.Mesh(new THREE.BoxGeometry(20, 1.2, 2.2), stoneMat);
+      arch.position.set(0, 7.3, z);
       arch.castShadow = true;
+      arch.receiveShadow = true;
       this.scene.add(arch);
     });
+
+    // 3. Central Temple Pavilion Shrine Canopy
+    const shrineGroup = new THREE.Group();
+    shrineGroup.position.set(0, 0, -28);
+
+    const steps = new THREE.Mesh(new THREE.BoxGeometry(12, 0.6, 12), stoneMat);
+    steps.position.y = 0.3;
+    steps.receiveShadow = true;
+    shrineGroup.add(steps);
+
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(7, 4, 4), carvedTrimMat);
+    roof.rotation.y = Math.PI / 4;
+    roof.position.y = 6.5;
+    roof.castShadow = true;
+    shrineGroup.add(roof);
+
+    this.scene.add(shrineGroup);
+    this.colliders.push(new THREE.Box3().setFromObject(shrineGroup));
   }
 
   createSolarChargingStation() {
     const chargerGroup = new THREE.Group();
     chargerGroup.position.copy(this.chargerPosition);
 
-    // Solar Platform
-    const padGeo = new THREE.CylinderGeometry(2.4, 2.6, 0.2, 16);
+    // Bright Solar Platform with Clean Green & Cyan Emissive Solar Cells
+    const padGeo = new THREE.CylinderGeometry(2.8, 3.0, 0.25, 24);
     const padMat = new THREE.MeshStandardMaterial({
       color: 0x06d6a0,
-      roughness: 0.3,
-      metalness: 0.7,
+      roughness: 0.25,
+      metalness: 0.85,
       emissive: 0x06d6a0,
-      emissiveIntensity: 0.3
+      emissiveIntensity: 0.4
     });
     const pad = new THREE.Mesh(padGeo, padMat);
-    pad.position.y = 0.1;
+    pad.position.y = 0.12;
     pad.receiveShadow = true;
     chargerGroup.add(pad);
 
-    // Glowing Solar Ring
-    const ringGeo = new THREE.RingGeometry(2.1, 2.4, 32);
+    // Glowing Solar Circuit Ring
+    const ringGeo = new THREE.RingGeometry(2.4, 2.8, 48);
     const ringMat = new THREE.MeshBasicMaterial({
-      color: 0x06d6a0,
-      side: THREE.DoubleSide,
-      transparent: true,
-      opacity: 0.8
+      color: 0x00f0ff,
+      side: THREE.DoubleSide
     });
     const ring = new THREE.Mesh(ringGeo, ringMat);
     ring.rotation.x = -Math.PI / 2;
-    ring.position.y = 0.22;
+    ring.position.y = 0.26;
     chargerGroup.add(ring);
 
-    // Station Beacon Pillar
-    const beaconGeo = new THREE.CylinderGeometry(0.15, 0.15, 3.2, 8);
-    const beaconMat = new THREE.MeshStandardMaterial({ color: 0x222222, metalness: 0.8 });
-    const beacon = new THREE.Mesh(beaconGeo, beaconMat);
-    beacon.position.set(2.0, 1.6, 0);
-    beacon.castShadow = true;
-    chargerGroup.add(beacon);
+    // Solar Tower Pylon
+    const pylon = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.2, 0.25, 3.8, 8),
+      new THREE.MeshStandardMaterial({ color: 0x223344, metalness: 0.9 })
+    );
+    pylon.position.set(2.4, 1.9, 0);
+    pylon.castShadow = true;
+    chargerGroup.add(pylon);
 
-    const beaconLight = new THREE.PointLight(0x06d6a0, 1.2, 8);
-    beaconLight.position.set(2.0, 3.2, 0);
+    // Bright Solar Beacon Light
+    const beaconLight = new THREE.PointLight(0x06d6a0, 2.0, 10);
+    beaconLight.position.set(2.4, 3.8, 0);
     chargerGroup.add(beaconLight);
 
     this.scene.add(chargerGroup);
   }
 
-  createTorches() {
-    const torchPositions = [
-      { x: -8, y: 3.5, z: -7.2 },
-      { x: 8, y: 3.5, z: -7.2 },
-      { x: -8, y: 3.5, z: 7.2 },
-      { x: 8, y: 3.5, z: 7.2 },
-      { x: -24, y: 3.5, z: -15.2 },
-      { x: 24, y: 3.5, z: -15.2 },
-      { x: 0, y: 3.5, z: -28 },
-      { x: 0, y: 3.5, z: 28 }
+  createVegetation() {
+    // Palm trees and decorative temple shrubs
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x785e44, roughness: 0.9 });
+    const leafMat = new THREE.MeshStandardMaterial({ color: 0x2e7d32, roughness: 0.6 });
+
+    const treePositions = [
+      { x: -34, z: -34 }, { x: 34, z: -34 },
+      { x: -34, z: 34 },  { x: 34, z: 34 },
+      { x: -36, z: 0 },   { x: 36, z: 0 },
+      { x: 0, z: 36 }
     ];
 
-    torchPositions.forEach(pos => {
-      const light = new THREE.PointLight(0xffa040, 1.2, 14, 2);
-      light.position.set(pos.x, pos.y, pos.z);
-      light.castShadow = false;
-      this.scene.add(light);
+    treePositions.forEach(pos => {
+      const tree = new THREE.Group();
+      tree.position.set(pos.x, 0, pos.z);
 
-      // Flame glow mesh
-      const flameGeo = new THREE.SphereGeometry(0.18, 8, 8);
-      const flameMat = new THREE.MeshBasicMaterial({ color: 0xffaa33 });
-      const flame = new THREE.Mesh(flameGeo, flameMat);
-      flame.position.set(pos.x, pos.y, pos.z);
-      this.scene.add(flame);
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.45, 6, 8), trunkMat);
+      trunk.position.y = 3;
+      trunk.castShadow = true;
+      tree.add(trunk);
 
-      this.torches.push({ light, flame, baseIntensity: 1.2 });
+      for (let i = 0; i < 5; i++) {
+        const leaf = new THREE.Mesh(new THREE.ConeGeometry(1.6, 3.5, 6), leafMat);
+        leaf.position.y = 6.2 - i * 0.4;
+        leaf.scale.set(1 - i * 0.1, 1 - i * 0.1, 1 - i * 0.1);
+        leaf.castShadow = true;
+        tree.add(leaf);
+      }
+
+      this.scene.add(tree);
+      this.colliders.push(new THREE.Box3().setFromObject(tree));
     });
-  }
-
-  createAtmosphericParticles() {
-    const count = 300;
-    const geo = new THREE.BufferGeometry();
-    const positions = new Float32Array(count * 3);
-
-    for (let i = 0; i < count * 3; i += 3) {
-      positions[i] = (Math.random() - 0.5) * 70;
-      positions[i + 1] = Math.random() * 8 + 0.5;
-      positions[i + 2] = (Math.random() - 0.5) * 70;
-    }
-
-    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-
-    const mat = new THREE.PointsMaterial({
-      size: 0.12,
-      color: 0x00f0ff,
-      transparent: true,
-      opacity: 0.45,
-      blending: THREE.AdditiveBlending
-    });
-
-    this.particles = new THREE.Points(geo, mat);
-    this.scene.add(this.particles);
-  }
-
-  setupLighting() {
-    // Ambient soft temple moonlight
-    const ambientLight = new THREE.AmbientLight(0x101b2b, 1.0);
-    this.scene.add(ambientLight);
-
-    // Directional celestial moonlight with real-time shadows
-    const dirLight = new THREE.DirectionalLight(0xa5c4e8, 1.4);
-    dirLight.position.set(30, 45, 20);
-    dirLight.castShadow = true;
-    dirLight.shadow.mapSize.width = 2048;
-    dirLight.shadow.mapSize.height = 2048;
-    dirLight.shadow.camera.near = 10;
-    dirLight.shadow.camera.far = 100;
-    dirLight.shadow.camera.left = -40;
-    dirLight.shadow.camera.right = 40;
-    dirLight.shadow.camera.top = 40;
-    dirLight.shadow.camera.bottom = -40;
-    dirLight.shadow.bias = -0.001;
-    this.scene.add(dirLight);
-
-    // Fog for deep atmosphere
-    this.scene.fog = new THREE.FogExp2(0x070b12, 0.022);
   }
 
   update(delta, time) {
-    // Torch light flicker
-    this.torches.forEach((torch, idx) => {
-      const flicker = Math.sin(time * 12 + idx * 3) * 0.15 + Math.cos(time * 7 + idx) * 0.1;
-      torch.light.intensity = torch.baseIntensity + flicker;
-    });
-
-    // Particle drift
-    if (this.particles) {
-      const positions = this.particles.geometry.attributes.position.array;
-      for (let i = 1; i < positions.length; i += 3) {
-        positions[i] += Math.sin(time + positions[i]) * 0.005;
-        if (positions[i] > 9) positions[i] = 0.5;
-      }
-      this.particles.geometry.attributes.position.needsUpdate = true;
-    }
+    // Dynamic sun reflection/slight wind effect if needed
   }
 
   checkCollision(nextPos, radius = 0.8) {
