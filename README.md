@@ -6,7 +6,9 @@ An interactive 3D cultural robotics game featuring **YANTRAX**, an autonomous mu
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fyeshwanthkumardomala%2Fyantrax-3d)
 [![License: MIT](https://img.shields.io/badge/License-MIT-cyan.svg)](https://opensource.org/licenses/MIT)
 [![Three.js](https://img.shields.io/badge/3D%20Engine-Three.js-blue.svg)](https://threejs.org/)
-[![Godot Ready](https://img.shields.io/badge/Godot%204-MCP%20Ready-478cbf.svg)](https://godotengine.org/)
+[![Update Report](https://img.shields.io/badge/📄%20Update%20Report-Read%20Paper-06d6a0.svg)](UPDATE_REPORT.md)
+
+> 📄 **Latest Engineering Update & Academic Paper Draft**: See [`UPDATE_REPORT.md`](UPDATE_REPORT.md) for the complete hardware specifications, multi-biome 3D physics benchmarks, and zero-defect bug audit.
 
 ---
 
