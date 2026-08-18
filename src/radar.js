@@ -53,15 +53,16 @@ export class Radar {
     this.ctx.fill();
     this.ctx.restore();
 
+    // In radar coordinates: +X is Right (+dx), +Z (Forward) is UP (-dy)
     // Draw Solar Charger blip
     if (chargerPos) {
       const dx = (chargerPos.x - robotPos.x) * scale;
-      const dy = (chargerPos.z - robotPos.z) * scale;
+      const dy = -(chargerPos.z - robotPos.z) * scale; // Negative Z maps to UP
       const dist = Math.hypot(dx, dy);
-      if (dist < w / 2) {
+      if (dist < w / 2 - 4) {
         this.ctx.fillStyle = '#06d6a0';
         this.ctx.beginPath();
-        this.ctx.arc(cx + dx, cy + dy, 4, 0, Math.PI * 2);
+        this.ctx.arc(cx + dx, cy + dy, 4.5, 0, Math.PI * 2);
         this.ctx.fill();
       }
     }
@@ -69,17 +70,16 @@ export class Radar {
     // Draw Artifacts blips
     artifacts.forEach(item => {
       const dx = (item.position.x - robotPos.x) * scale;
-      const dy = (item.position.z - robotPos.z) * scale;
+      const dy = -(item.position.z - robotPos.z) * scale;
       const dist = Math.hypot(dx, dy);
 
-      if (dist < w / 2) {
-        this.ctx.fillStyle = item.discovered ? '#ffb703' : 'rgba(0, 240, 255, 0.8)';
+      if (dist < w / 2 - 4) {
+        this.ctx.fillStyle = item.archived ? '#06d6a0' : (item.discovered ? '#ffb703' : 'rgba(0, 240, 255, 0.85)');
         this.ctx.beginPath();
-        this.ctx.arc(cx + dx, cy + dy, item.discovered ? 3 : 4, 0, Math.PI * 2);
+        this.ctx.arc(cx + dx, cy + dy, item.archived ? 3.5 : 4.5, 0, Math.PI * 2);
         this.ctx.fill();
 
-        // Pulsing glow for undiscovered
-        if (!item.discovered) {
+        if (!item.archived) {
           this.ctx.strokeStyle = 'rgba(0, 240, 255, 0.5)';
           this.ctx.beginPath();
           this.ctx.arc(cx + dx, cy + dy, 7, 0, Math.PI * 2);
@@ -88,16 +88,16 @@ export class Radar {
       }
     });
 
-    // Draw Robot marker at center with heading arrow
+    // Draw Robot marker at center with heading arrow (heading 0 points UP)
     this.ctx.save();
     this.ctx.translate(cx, cy);
-    this.ctx.rotate(-robotHeading + Math.PI); // Coordinate align
-    this.ctx.fillStyle = '#ffffff';
+    this.ctx.rotate(robotHeading);
+    this.ctx.fillStyle = '#00f0ff';
     this.ctx.beginPath();
-    this.ctx.moveTo(0, -6);
-    this.ctx.lineTo(4, 5);
-    this.ctx.lineTo(0, 3);
-    this.ctx.lineTo(-4, 5);
+    this.ctx.moveTo(0, -8); // Tip points forward (UP)
+    this.ctx.lineTo(5, 5);
+    this.ctx.lineTo(0, 2);
+    this.ctx.lineTo(-5, 5);
     this.ctx.closePath();
     this.ctx.fill();
     this.ctx.restore();
