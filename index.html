@@ -42,9 +42,9 @@
       </div>
 
       <div class="specs-grid">
-        <div class="spec-item"><span class="spec-label">CORE</span><span class="spec-val">Jetson Orin 8GB</span></div>
-        <div class="spec-item"><span class="spec-label">PERCEPTION</span><span class="spec-val">RPLidar A1 + YOLOv8</span></div>
-        <div class="spec-item"><span class="spec-label">AUTONOMY</span><span class="spec-val">SLAM Waypoint Nav + CLI</span></div>
+        <div class="spec-item"><span class="spec-label">BIOMES</span><span class="spec-val">Hampi • Ajanta • Nalanda</span></div>
+        <div class="spec-item"><span class="spec-label">PERCEPTION</span><span class="spec-val">RPLidar A1 + YOLOv8 + 3D SLAM</span></div>
+        <div class="spec-item"><span class="spec-label">AUTONOMY</span><span class="spec-val">ROS2 CLI • Patrol • Fleet Nav</span></div>
         <div class="spec-item"><span class="spec-label">THEME</span><span class="spec-val">WRO 2026 Robots & Culture</span></div>
       </div>
 
@@ -70,8 +70,12 @@
             <span id="battery-text" class="stat-value">100%</span>
           </div>
           <div class="stat-box">
-            <span class="stat-name">SCANNER</span>
-            <span id="scanner-status" class="stat-value active-val">LiDAR READY</span>
+            <span class="stat-name">BIOME SELECTOR</span>
+            <select id="level-select" class="level-select">
+              <option value="hampi">🏛️ Hampi Courtyard</option>
+              <option value="ajanta">🪨 Ajanta Caves</option>
+              <option value="nalanda">📚 Nalanda Library</option>
+            </select>
           </div>
         </div>
       </div>
@@ -135,21 +139,25 @@
     <!-- Bottom Controls & Autonomous Command Bar -->
     <footer class="hud-footer">
       <div class="controls-guide">
-        <div class="key-pill"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>Drive (Corrected)</span></div>
-        <div class="key-pill"><kbd>SPACE</kbd> / <kbd>E</kbd><span>LiDAR Wave</span></div>
-        <div class="key-pill"><kbd>F</kbd><span>AI Scan / Archive</span></div>
-        <div class="key-pill"><kbd>/</kbd> or <kbd>T</kbd><span>Robotic CLI</span></div>
-        <div class="key-pill"><kbd>P</kbd><span>Auto-Patrol</span></div>
-        <div class="key-pill"><kbd>H</kbd><span>Auto-Dock</span></div>
-        <div class="key-pill"><kbd>C</kbd><span>Cam</span></div>
+        <div class="key-pill"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>Drive</span></div>
+        <div class="key-pill"><kbd>SPACE</kbd> / <kbd>E</kbd><span>LiDAR SLAM</span></div>
+        <div class="key-pill"><kbd>F</kbd><span>AI Scan</span></div>
+        <div class="key-pill"><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><span>Levels</span></div>
+        <div class="key-pill"><kbd>N</kbd><span>Atmosphere</span></div>
+        <div class="key-pill"><kbd>M</kbd><span>Fleet Companion</span></div>
+        <div class="key-pill"><kbd>/</kbd> or <kbd>T</kbd><span>CLI</span></div>
+        <div class="key-pill"><kbd>P</kbd><span>Patrol</span></div>
+        <div class="key-pill"><kbd>H</kbd><span>Dock</span></div>
       </div>
 
       <div class="view-controls">
-        <button id="auto-patrol-btn" class="hud-btn auto-action-btn" title="Launch full autonomous heritage scan tour">🤖 AUTO PATROL [P]</button>
-        <button id="auto-dock-btn" class="hud-btn auto-action-btn" title="Autonomous navigation to Solar Charger">⚡ AUTO DOCK [H]</button>
+        <button id="tod-btn" class="hud-btn" title="Toggle Day / Sunset / Night">☀️ <span id="tod-name">DAY</span> [N]</button>
+        <button id="companion-btn" class="hud-btn" title="Spawn / Dismiss Yantrax-02 Companion">🤖 COMPANION [M]</button>
+        <button id="auto-patrol-btn" class="hud-btn auto-action-btn" title="Launch full autonomous heritage scan tour">🚀 PATROL [P]</button>
+        <button id="auto-dock-btn" class="hud-btn auto-action-btn" title="Autonomous navigation to Solar Charger">⚡ DOCK [H]</button>
         <button id="cli-toggle-btn" class="hud-btn highlight-btn" title="Open Interactive Robot Terminal">⌨️ CLI [ / ]</button>
         <button id="cam-btn" class="hud-btn" title="Change Camera View">📷 CAM (<span id="cam-name">3RD</span>)</button>
-        <button id="lidar-btn" class="hud-btn pulse-btn" title="Emit LiDAR SLAM Wave">📡 LIDAR WAVE</button>
+        <button id="lidar-btn" class="hud-btn pulse-btn" title="Emit LiDAR SLAM Wave">📡 LIDAR</button>
         <button id="journal-btn" class="hud-btn" title="View Heritage Archive">📜 ARCHIVE (<span id="journal-count">0</span>)</button>
         <button id="stop-btn" class="hud-btn danger-btn" title="Stop Autonomous Action / Return to Manual">🛑 STOP</button>
       </div>
@@ -180,34 +188,33 @@
       </div>
       <div id="cli-output" class="cli-output">
         <div class="cli-line cli-system">[YANTRAX-01 KINEMATICS & ROS2 DISPATCHER ONLINE]</div>
-        <div class="cli-line cli-info">Type commands below or click suggestions. Type "help" for full command reference.</div>
-        <div class="cli-line cli-info">Examples: "forward 5", "turn 90", "left 45", "goto nataraja", "goto ashoka", "patrol", "dock", "scan"</div>
+        <div class="cli-line cli-info">Commands: "level hampi/ajanta/nalanda", "time day/sunset/night", "companion", "forward 5", "turn 90", "goto <name>", "patrol", "dock", "scan"</div>
       </div>
       <div class="cli-quick-bar">
-        <button class="cli-pill-btn" data-cmd="patrol">🤖 patrol</button>
+        <button class="cli-pill-btn" data-cmd="patrol">🚀 patrol</button>
         <button class="cli-pill-btn" data-cmd="dock">⚡ dock</button>
         <button class="cli-pill-btn" data-cmd="scan">📡 scan</button>
-        <button class="cli-pill-btn" data-cmd="goto nataraja">📍 goto nataraja</button>
-        <button class="cli-pill-btn" data-cmd="goto ashoka">📍 goto ashoka</button>
-        <button class="cli-pill-btn" data-cmd="goto chariot">📍 goto chariot</button>
-        <button class="cli-pill-btn" data-cmd="forward 6">⬆️ forward 6m</button>
-        <button class="cli-pill-btn" data-cmd="turn 90">🔄 turn 90°</button>
+        <button class="cli-pill-btn" data-cmd="level ajanta">🪨 ajanta</button>
+        <button class="cli-pill-btn" data-cmd="level nalanda">📚 nalanda</button>
+        <button class="cli-pill-btn" data-cmd="time sunset">🌅 sunset</button>
+        <button class="cli-pill-btn" data-cmd="time night">🌙 night</button>
+        <button class="cli-pill-btn" data-cmd="companion">🤖 companion</button>
         <button class="cli-pill-btn" data-cmd="stop">🛑 stop</button>
       </div>
       <div class="cli-input-wrap">
         <span class="cli-prompt">yantrax@orin-ros2:~$</span>
-        <input type="text" id="cli-input" class="cli-input" placeholder="Enter command (e.g., 'goto nataraja', 'forward 8', 'patrol')..." autocomplete="off" />
+        <input type="text" id="cli-input" class="cli-input" placeholder="Enter command (e.g., 'goto nataraja', 'forward 8', 'level ajanta')..." autocomplete="off" />
         <button id="cli-send-btn" class="cli-send-btn">EXECUTE</button>
       </div>
     </div>
   </div>
 
-  <!-- Relic Inspection / National Archive Modal -->
+  <!-- Relic Inspection / 3D Photogrammetry Archive Modal -->
   <div id="archive-modal" class="modal-overlay hidden">
     <div class="modal-card">
       <div class="modal-header">
         <div class="modal-title-wrap">
-          <span class="modal-tag">INDIAN NATIONAL DIGITAL ARCHIVE (ASI & NMMA)</span>
+          <span class="modal-tag">INDIAN NATIONAL DIGITAL ARCHIVE (ASI & NMMA) • 3D PHOTOGRAMMETRY</span>
           <h2 id="modal-relic-title">Relic Archive</h2>
         </div>
         <button id="modal-close-btn" class="modal-close-btn">&times;</button>
@@ -215,12 +222,16 @@
 
       <div class="modal-body">
         <div class="modal-media-col">
-          <div id="modal-relic-preview" class="relic-preview-box"></div>
+          <div class="viewer-3d-wrap">
+            <div id="modal-relic-preview" class="relic-preview-box"></div>
+            <div class="viewer-3d-hint">🖱️ Drag to rotate 360° • Scroll to Zoom</div>
+            <button id="wireframe-toggle-btn" class="viewer-toggle-btn">📐 Toggle Wireframe / Mesh</button>
+          </div>
           <div class="relic-metadata-grid">
             <div class="meta-item"><span class="meta-label">ERA / PERIOD</span><span id="modal-era" class="meta-val">-</span></div>
             <div class="meta-item"><span class="meta-label">ORIGIN</span><span id="modal-origin" class="meta-val">-</span></div>
             <div class="meta-item"><span class="meta-label">MATERIAL</span><span id="modal-material" class="meta-val">-</span></div>
-            <div class="meta-item"><span class="meta-label">DIGITIZED BY</span><span class="meta-val">Yantrax AI Vision</span></div>
+            <div class="meta-item"><span class="meta-label">DIGITIZED BY</span><span class="meta-val">Yantrax AI 3D SLAM</span></div>
           </div>
         </div>
         <div class="modal-info-col">
@@ -229,7 +240,7 @@
           <div class="ocr-box">
             <div class="ocr-header">
               <span>TESSERACT OCR TRANSLATION</span>
-              <span class="ocr-lang">Sanskrit / Brahmi &rarr; English</span>
+              <span class="ocr-lang">Sanskrit / Brahmi / Inscription &rarr; English</span>
             </div>
             <p id="modal-relic-ocr" class="ocr-text"></p>
           </div>

@@ -1,4 +1,5 @@
 import { audio } from './audio.js';
+import { RelicViewer3D } from './relic_viewer.js';
 
 export class UIManager {
   constructor() {
@@ -16,6 +17,9 @@ export class UIManager {
     this.toast = document.getElementById('toast');
     this.camName = document.getElementById('cam-name');
     this.autoStatusBadge = document.getElementById('auto-status-badge');
+    this.levelSelect = document.getElementById('level-select');
+    this.todBtn = document.getElementById('tod-btn');
+    this.todName = document.getElementById('tod-name');
 
     // Terminal / CLI Elements
     this.cliContainer = document.getElementById('cli-container');
@@ -31,9 +35,12 @@ export class UIManager {
     this.modalMaterial = document.getElementById('modal-material');
     this.modalDesc = document.getElementById('modal-relic-desc');
     this.modalOcr = document.getElementById('modal-relic-ocr');
-    this.modalPreview = document.getElementById('modal-relic-preview');
     this.modalCloseBtn = document.getElementById('modal-close-btn');
     this.modalConfirmBtn = document.getElementById('modal-confirm-btn');
+    this.wireframeToggleBtn = document.getElementById('wireframe-toggle-btn');
+
+    // 3D Relic Viewer instance
+    this.relicViewer = new RelicViewer3D('modal-relic-preview');
 
     this.victoryModal = document.getElementById('victory-modal');
     this.vRelics = document.getElementById('v-relics');
@@ -53,6 +60,12 @@ export class UIManager {
 
     if (this.modalCloseBtn) this.modalCloseBtn.onclick = closeModal;
     if (this.modalConfirmBtn) this.modalConfirmBtn.onclick = closeModal;
+
+    if (this.wireframeToggleBtn) {
+      this.wireframeToggleBtn.onclick = () => {
+        this.relicViewer.toggleWireframe();
+      };
+    }
 
     if (this.cliCloseBtn) {
       this.cliCloseBtn.onclick = () => {
@@ -86,7 +99,7 @@ export class UIManager {
     this.cliOutput.scrollTop = this.cliOutput.scrollHeight;
   }
 
-  updateHUD(robot, relicManager) {
+  updateHUD(robot, relicManager, pointCloudCount = 0) {
     // Battery Meter
     const batteryPct = Math.round(robot.battery);
     if (this.batteryFill && this.batteryText) {
@@ -170,10 +183,10 @@ export class UIManager {
     this.modalDesc.textContent = relic.data.description;
     this.modalOcr.textContent = relic.data.ocrText;
 
-    // SVG icon preview for relic
-    this.modalPreview.innerHTML = `
-      <div style="font-size: 3.5rem; filter: drop-shadow(0 0 10px #00f0ff);">&#127963;</div>
-    `;
+    // Load 3D model into interactive inspection viewport
+    if (this.relicViewer) {
+      this.relicViewer.loadRelic(relic.data);
+    }
 
     this.archiveModal.classList.remove('hidden');
   }

@@ -15,22 +15,38 @@ An interactive 3D cultural robotics game featuring **YANTRAX**, an autonomous mu
 India possesses millennia of invaluable historical manuscripts, sacred temple architecture, and cultural relics. Traditional museums and excavation sites face challenges in continuous condition monitoring, documentation, multilingual visitor accessibility, and youth engagement.
 
 **YANTRAX** bridges heritage preservation and cutting-edge robotics by combining:
-- **LiDAR SLAM Mapping & Autonomous Navigation** (RPLidar A1)
+- **LiDAR SLAM Mapping & Point-Cloud Particle Field** (RPLidar A1)
 - **Computer Vision & OCR** (Jetson Orin Nano, YOLOv8, Tesseract)
+- **ROS 2 Autonomous Waypoint Dispatcher & Robotic CLI Console**
+- **Multi-Level Archaeological Biomes & 3D Photogrammetry Inspection**
 - **Offline Multilingual Voice Interaction** (Whisper.cpp + Piper TTS + Qwen LLM)
-- **Digital Heritage Archiving** connected to national databases (ASI & NMMA)
 
 ---
 
-## 🎮 Gameplay Features
+## 🌍 3 Distinct Archaeological Biomes (18 Total Relics)
 
-- **Autonomous Differential Locomotion**: Drive Yantrax across ancient sandstone temple courtyards, archways, and ruin corridors.
-- **RPLiDAR 360° SLAM Pulse**: Emit expanding holographic laser scanning waves (`[SPACE]` / `[E]`) that reveal hidden relics and calculate structural distances.
-- **YOLOv8 AI Vision & OCR Scanner**: Approach ancient Indian relics (Chola Nataraja, Ashoka Lion Capital, Indus Valley Seal, Nalanda Palm Leaf Manuscript) to trigger real-time AI classification, translated inscriptions, and cultural lore.
-- **12V 20Ah Battery & Solar Recharging**: Manage robot power reserves; step onto the glowing green Solar Charging Station to recharge.
-- **2D SLAM Mini-Map Radar**: Real-time sweeping radar tracking Yantrax's position, heading angle, charging beacon, and detected relics.
-- **Multi-Camera Perspective**: Toggle seamlessly between 3rd-Person Chase, Top-Down SLAM, and First-Person Sensor views (`[C]`).
-- **Piper TTS Voice Engine**: Synthesized speech responses for artifact discovery and system telemetry.
+1. **🏛️ Level 1: Hampi Temple Courtyard (Vijayanagara Empire)**
+   * Open-air classical stone architecture, monolithic temple pillars, and carved Torana archways.
+   * *Relics*: Dancing Shiva Nataraja Bronze, Ashoka Lion Capital, Harappan Steatite Seal, Rigvedic Palm Manuscript, Vijayanagara Chariot Wheel, Gupta Era Gold Dinar.
+2. **🪨 Level 2: Ajanta & Ellora Underground Cave Vault**
+   * Subterranean rock-cut cave caverns, flickering wall torches, and glowing crystal formations.
+   * *Relics*: Bodhisattva Padmapani Cave Mural, Kailasa Temple Rock Model, Ajanta Chaitya Stupa Reliquary, Rashtrakuta Copper Plate, Elephanta Trimurti Bust, Satavahana Gold & Lapis Box.
+3. **📚 Level 3: Nalanda Sacred University & Labyrinth**
+   * Ancient red terracotta monastery, ancient manuscript bookcases, and celestial astrolabes.
+   * *Relics*: Nalanda Bronze Buddha, Aryabhata Celestial Astrolabe, Official Nalanda Seal, Sushruta Samhita Surgical Scroll, Takshashila Silver Coin, Brahmagupta Mathematics Column (Shunya).
+
+---
+
+## 🎮 Key Gameplay & Robotic Features
+
+- **Differential Kinematics & Corrected Steering**: Smooth rotational inertia, linear acceleration, active braking, and independent rolling wheel physics ($v \pm \omega \cdot \frac{W}{2}$).
+- **Interactive ROS2 Robotic CLI Console (`/` or `T`)**: Dispatch commands like `forward 5`, `turn 90`, `goto nataraja`, `level ajanta`, `time sunset`, `patrol`, `dock`, `scan`.
+- **Autonomous Heritage Tour Patrol (`P`)**: Robot navigates autonomously through all unarchived relics with 5-beam LiDAR obstacle avoidance, stopping to scan, OCR-translate, and record each into the national archive.
+- **Autonomous Solar Station Docking (`H`)**: Returns automatically to base when power is low for fast recharging.
+- **Dual-Robot Fleet Coordination (`M`)**: Spawn **Yantrax-02** companion unit that autonomously follows in fleet formation.
+- **3D SLAM Point Cloud Particles**: Emits real-time glowing 3D point cloud particles during LiDAR scans.
+- **Interactive 3D Photogrammetry Inspector**: 360° interactive orbit viewer with wireframe toggle in the Archive Modal.
+- **Dynamic Time-of-Day Engine (`N`)**: Switch dynamically between **Daylight**, **Golden Sunset**, and **Atmospheric Night**.
 
 ---
 
@@ -39,18 +55,20 @@ India possesses millennia of invaluable historical manuscripts, sacred temple ar
 | Action | Keyboard | Touch / Mobile |
 | :--- | :--- | :--- |
 | **Drive / Turn** | `W` `A` `S` `D` or `Arrow Keys` | Virtual Touch Joystick |
-| **LiDAR SLAM Wave** | `Space` or `E` | 📡 `LIDAR` Button |
+| **LiDAR 360° SLAM Wave** | `Space` or `E` | 📡 `LIDAR` Button |
 | **AI Scan & Archive** | `F` | 🔍 `SCAN` Button |
+| **Switch Biome / Level** | `1` (Hampi) `2` (Ajanta) `3` (Nalanda) | Dropdown Selector |
+| **Atmosphere / Time of Day** | `N` | ☀️ `DAY/SUNSET/NIGHT` Button |
+| **Companion Robot (Fleet)** | `M` | 🤖 `COMPANION` Button |
+| **Robotic CLI Console** | `/` or `T` | ⌨️ `CLI` Button |
+| **Auto-Patrol Mode** | `P` | 🚀 `PATROL` Button |
+| **Auto-Dock at Base** | `H` | ⚡ `DOCK` Button |
 | **Switch Camera** | `C` | 📷 `CAM` Button |
 | **Reset Position** | `R` | — |
-| **Open Heritage Archive** | `Archive Button` | 📜 `ARCHIVE` Button |
 
 ---
 
 ## 🚀 Quick Start & Local Run
-
-### Prerequisites
-- Node.js 18+ & npm
 
 ```bash
 # Clone the repository
@@ -64,44 +82,19 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:5173` in your browser.
+Open [http://localhost:5173](http://localhost:5173) in your browser.
 
 ---
 
-## ☁️ Deploy to Vercel (1-Click Simple Deployment)
+## ☁️ Deploy to Vercel (1-Click Deployment)
 
 This project includes zero-configuration `vercel.json` optimized with Vite and WebGL headers:
 
 1. Import `https://github.com/yeshwanthkumardomala/yantrax-3d` in [Vercel Dashboard](https://vercel.com).
-2. Framework Preset: **Vite** (detected automatically).
+2. Framework Preset: **Vite**
 3. Build Command: `npm run build`
 4. Output Directory: `dist`
 5. Click **Deploy**!
-
-Or deploy via terminal:
-```bash
-npx vercel
-```
-
----
-
-## ⚙️ Godot 4 MCP Integration
-
-This repository includes Godot 4 engine project files (`project.godot`) and Antigravity MCP integration in `.agents/mcp_config.json`:
-
-```json
-{
-  "mcpServers": {
-    "godot": {
-      "command": "npx",
-      "args": ["-y", "@coding-solo/godot-mcp"],
-      "env": {
-        "GODOT_PATH": "/home/d/.local/bin/godot"
-      }
-    }
-  }
-}
-```
 
 ---
 

@@ -5,6 +5,7 @@ import { RelicManager } from './artifacts.js';
 import { Radar } from './radar.js';
 import { UIManager } from './ui.js';
 import { audio } from './audio.js';
+import { PointCloudManager } from './pointcloud.js';
 
 class YantraxGame {
   constructor() {
@@ -23,9 +24,16 @@ class YantraxGame {
     this.cameraMode = 0;
     this.cameraModesNames = ['3RD PERSON CHASE', 'TOP-DOWN SLAM', 'SENSOR FPV'];
 
+    // Time of day modes
+    this.timeModes = ['day', 'sunset', 'night'];
+    this.timeModeIndex = 0;
+
     // Game state
     this.isStarted = false;
     this.isGameOver = false;
+
+    // Companion Robot
+    this.companionRobot = null;
 
     // Raycaster for click-to-move waypoint
     this.raycaster = new THREE.Raycaster();
@@ -42,11 +50,9 @@ class YantraxGame {
   }
 
   initThree() {
-    // 1. Scene
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0xd6ecff);
 
-    // 2. Camera
     this.camera = new THREE.PerspectiveCamera(
       60,
       window.innerWidth / window.innerHeight,
@@ -55,7 +61,6 @@ class YantraxGame {
     );
     this.camera.position.set(0, 7, 14);
 
-    // 3. Renderer with rich color mapping and soft shadows
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -70,9 +75,57 @@ class YantraxGame {
   initComponents() {
     this.ui = new UIManager();
     this.environment = new Environment(this.scene);
-    this.robot = new RobotController(this.scene);
+    this.robot = new RobotController(this.scene, false);
     this.relicManager = new RelicManager(this.scene);
     this.radar = new Radar('radar-canvas');
+    this.pointCloud = new PointCloudManager(this.scene);
+  }
+
+  switchLevel(levelId) {
+    this.environment.buildLevel(levelId);
+    this.relicManager.loadLevelRelics(levelId);
+    this.robot.resetPosition();
+    this.pointCloud.clear();
+
+    if (this.companionRobot) {
+      this.companionRobot.resetPosition();
+    }
+
+    const levelNames = {
+      hampi: 'ANCIENT HAMPI RUINS EXPLORATION',
+      ajanta: 'AJANTA & ELLORA SUBTERRANEAN CAVES',
+      nalanda: 'NALANDA SACRED UNIVERSITY VAULT'
+    };
+
+    const missionBanner = document.querySelector('.mission-name');
+    if (missionBanner) missionBanner.textContent = levelNames[levelId] || 'ANCIENT HERITAGE SITE';
+
+    if (this.ui.levelSelect) this.ui.levelSelect.value = levelId;
+    this.ui.showToast(`Switched to: ${levelNames[levelId]}`);
+    this.ui.showDialogue(`Now exploring ${levelNames[levelId]}. Discover and preserve all relics.`, 5000);
+  }
+
+  cycleTimeOfDay() {
+    this.timeModeIndex = (this.timeModeIndex + 1) % this.timeModes.length;
+    const mode = this.timeModes[this.timeModeIndex];
+    this.environment.setTimeOfDay(mode);
+
+    if (this.ui.todName) {
+      this.ui.todName.textContent = mode.toUpperCase();
+    }
+    this.ui.showToast(`Lighting: ${mode.toUpperCase()}`);
+  }
+
+  toggleCompanionRobot() {
+    if (!this.companionRobot) {
+      this.companionRobot = new RobotController(this.scene, true);
+      this.ui.showToast('🤖 Yantrax-02 Companion Support Unit deployed in formation!');
+      this.ui.showDialogue('Yantrax-02 companion unit online. Autonomous fleet formation active.', 5000);
+    } else {
+      this.scene.remove(this.companionRobot.group);
+      this.companionRobot = null;
+      this.ui.showToast('Yantrax-02 recalled to base.');
+    }
   }
 
   setupLoadingScreen() {
@@ -91,7 +144,7 @@ class YantraxGame {
       if (progress === 50) {
         if (loadingStatus) loadingStatus.textContent = 'LOADING 3D YANTRAX CHASSIS & SENSORS...';
       } else if (progress === 75) {
-        if (loadingStatus) loadingStatus.textContent = 'INITIALIZING AUTONOMOUS NAV & ROS2 DISPATCHER...';
+        if (loadingStatus) loadingStatus.textContent = 'INITIALIZING MULTI-LEVEL BIOMES & SLAM CLOUD...';
       } else if (progress >= 100) {
         clearInterval(interval);
         if (loadingStatus) loadingStatus.textContent = 'SYSTEM READY [ONLINE]';
@@ -112,7 +165,7 @@ class YantraxGame {
           }, 500);
         }
         this.isStarted = true;
-        this.ui.showDialogue('Yantrax autonomous perception online. Differential drive & ROS2 dispatcher initialized.', 5000);
+        this.ui.showDialogue('Yantrax autonomous multi-biome system online. Ready for heritage exploration.', 5000);
       });
     }
   }
@@ -122,6 +175,7 @@ class YantraxGame {
       this.camera.aspect = window.innerWidth / window.innerHeight;
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(window.innerWidth, window.innerHeight);
+      if (this.ui.relicViewer) this.ui.relicViewer.resize();
     });
 
     // Keyboard controls
@@ -174,6 +228,21 @@ class YantraxGame {
         this.cycleCamera();
       }
 
+      // N: Cycle Day / Sunset / Night
+      if (key === 'n') {
+        this.cycleTimeOfDay();
+      }
+
+      // M: Toggle Companion Robot (Fleet Mode)
+      if (key === 'm') {
+        this.toggleCompanionRobot();
+      }
+
+      // 1, 2, 3: Quick Switch Levels
+      if (key === '1') this.switchLevel('hampi');
+      if (key === '2') this.switchLevel('ajanta');
+      if (key === '3') this.switchLevel('nalanda');
+
       // P: Autonomous Patrol Mode
       if (key === 'p') {
         this.startPatrol();
@@ -216,14 +285,12 @@ class YantraxGame {
     // Click-to-Move on 3D Ground
     window.addEventListener('pointerdown', (e) => {
       if (!this.isStarted || e.target.closest('#hud') || e.target.closest('#cli-container') || e.target.closest('.modal-card')) return;
-      // Only process left click
       if (e.button !== 0) return;
 
       this.mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
       this.mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
       this.raycaster.setFromCamera(this.mouse, this.camera);
 
-      // Create ground plane at y=0 for intersection
       const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
       const targetPoint = new THREE.Vector3();
       if (this.raycaster.ray.intersectPlane(groundPlane, targetPoint)) {
@@ -237,6 +304,19 @@ class YantraxGame {
     // UI Buttons
     const camBtn = document.getElementById('cam-btn');
     if (camBtn) camBtn.onclick = () => this.cycleCamera();
+
+    const todBtn = document.getElementById('tod-btn');
+    if (todBtn) todBtn.onclick = () => this.cycleTimeOfDay();
+
+    const companionBtn = document.getElementById('companion-btn');
+    if (companionBtn) companionBtn.onclick = () => this.toggleCompanionRobot();
+
+    const levelSelect = document.getElementById('level-select');
+    if (levelSelect) {
+      levelSelect.onchange = (e) => {
+        this.switchLevel(e.target.value);
+      };
+    }
 
     const lidarBtn = document.getElementById('lidar-btn');
     if (lidarBtn) lidarBtn.onclick = () => this.triggerLidar();
@@ -261,7 +341,6 @@ class YantraxGame {
     const cliSendBtn = document.getElementById('cli-send-btn');
     if (cliSendBtn) cliSendBtn.onclick = () => this.handleCliSubmit();
 
-    // Quick Command Pills in CLI
     document.querySelectorAll('.cli-pill-btn').forEach(btn => {
       btn.onclick = () => {
         const cmd = btn.getAttribute('data-cmd');
@@ -312,7 +391,37 @@ class YantraxGame {
     if (!cmd) return;
 
     this.ui.logCli(`$ ${cmd}`, 'cmd');
-    const result = this.robot.executeCommandString(cmd, this.environment, this.relicManager);
+
+    // Custom level & time commands in CLI
+    const lower = cmd.toLowerCase();
+    if (lower.startsWith('level') || lower === 'hampi' || lower === 'ajanta' || lower === 'nalanda') {
+      if (lower.includes('hampi') || lower === 'hampi') this.switchLevel('hampi');
+      else if (lower.includes('ajanta') || lower === 'ajanta') this.switchLevel('ajanta');
+      else if (lower.includes('nalanda') || lower === 'nalanda') this.switchLevel('nalanda');
+      this.ui.logCli(`Switched level to ${lower}`, 'success');
+      this.ui.cliInput.value = '';
+      return;
+    }
+
+    if (lower.startsWith('time') || lower === 'day' || lower === 'sunset' || lower === 'night') {
+      if (lower.includes('sunset')) this.timeModeIndex = 1;
+      else if (lower.includes('night')) this.timeModeIndex = 2;
+      else this.timeModeIndex = 0;
+      this.environment.setTimeOfDay(this.timeModes[this.timeModeIndex]);
+      if (this.ui.todName) this.ui.todName.textContent = this.timeModes[this.timeModeIndex].toUpperCase();
+      this.ui.logCli(`Atmosphere set to ${this.timeModes[this.timeModeIndex]}`, 'success');
+      this.ui.cliInput.value = '';
+      return;
+    }
+
+    if (lower.includes('companion') || lower.includes('robot2')) {
+      this.toggleCompanionRobot();
+      this.ui.logCli('Toggled Yantrax-02 Companion Support Unit.', 'success');
+      this.ui.cliInput.value = '';
+      return;
+    }
+
+    const result = this.robot.executeCommandString(cmd, this.environment, this.relicManager, this.pointCloud);
     this.ui.logCli(result.msg, result.success ? 'success' : 'error');
     this.ui.showToast(result.msg);
 
@@ -408,9 +517,9 @@ class YantraxGame {
   }
 
   triggerLidar() {
-    const pulsed = this.robot.triggerLidarPulse(this.relicManager);
+    const pulsed = this.robot.triggerLidarPulse(this.relicManager, this.pointCloud, this.environment);
     if (pulsed) {
-      this.ui.showToast('RPLiDAR 360° Wave Emitted! Scanning surroundings...');
+      this.ui.showToast('RPLiDAR 360° Wave Emitted! SLAM Point Cloud Updated.');
     } else if (this.robot.battery < 2.0) {
       this.ui.showToast('Low battery! Return to Solar Charging station to recharge.');
     }
@@ -456,7 +565,6 @@ class YantraxGame {
     const robotHeading = this.robot.heading;
 
     if (this.cameraMode === 0) {
-      // 3rd Person Dynamic Chase Camera (smoothly positioned behind the robot)
       const dist = 7.5;
       const height = 4.8;
       const targetPos = new THREE.Vector3(
@@ -469,12 +577,10 @@ class YantraxGame {
       const lookTarget = robotPos.clone().add(new THREE.Vector3(0, 1.4, 0));
       this.camera.lookAt(lookTarget);
     } else if (this.cameraMode === 1) {
-      // Top-Down SLAM View
       const targetPos = new THREE.Vector3(robotPos.x, 38, robotPos.z + 0.1);
       this.camera.position.lerp(targetPos, delta * 5);
       this.camera.lookAt(robotPos);
     } else if (this.cameraMode === 2) {
-      // First Person Sensor View
       const eyePos = robotPos.clone().add(new THREE.Vector3(0, 1.4, 0));
       const lookDist = 12;
       const targetLook = new THREE.Vector3(
@@ -494,16 +600,24 @@ class YantraxGame {
     const time = this.clock.getElapsedTime();
 
     if (this.isStarted) {
-      this.robot.update(delta, this.keys, this.environment, this.relicManager);
+      this.robot.update(delta, this.keys, this.environment, this.relicManager, this.pointCloud);
+
+      if (this.companionRobot) {
+        this.companionRobot.update(delta, this.keys, this.environment, this.relicManager, this.pointCloud, this.robot);
+      }
+
       this.environment.update(delta, time);
       this.relicManager.update(delta, time, this.robot.group.position);
+      this.pointCloud.update(delta);
+
       this.radar.update(
         this.robot.group.position,
         this.robot.heading,
         this.relicManager.relics,
         this.environment.chargerPosition
       );
-      this.ui.updateHUD(this.robot, this.relicManager);
+
+      this.ui.updateHUD(this.robot, this.relicManager, this.pointCloud.currentCount);
     }
 
     this.updateCamera(delta);
