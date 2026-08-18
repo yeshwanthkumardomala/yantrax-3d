@@ -30,6 +30,22 @@ export class RobotController {
     this.wheelRadius = 0.24;
     this.trackWidth = 0.96;
 
+    // Suspension & Chassis Dynamics
+    this.suspensionY = 0;
+    this.targetPitch = 0;
+    this.targetRoll = 0;
+    this.currentPitch = 0;
+    this.currentRoll = 0;
+
+    // IMU & Telemetry (Physics simulation)
+    this.imu = {
+      gForce: 1.0,
+      slopeDeg: 0,
+      pitchDeg: 0,
+      rollDeg: 0,
+      odometryDrift: 0.0
+    };
+
     // Battery system
     this.battery = 100.0;
     this.isCharging = false;
@@ -45,7 +61,7 @@ export class RobotController {
     this.sensorRays = [];
 
     // Autonomous Navigation System
-    this.autoMode = isCompanion ? 'FOLLOW' : 'MANUAL'; // 'MANUAL', 'GOTO', 'PATROL', 'DOCK', 'FOLLOW'
+    this.autoMode = isCompanion ? 'FOLLOW' : 'MANUAL';
     this.targetWaypoint = null;
     this.targetName = '';
     this.commandQueue = [];
@@ -70,7 +86,6 @@ export class RobotController {
   loadModel() {
     const loader = new GLTFLoader();
 
-    // High-visibility fallback chassis
     this.fallbackMesh = this.createFallbackRobot();
     this.group.add(this.fallbackMesh);
 
@@ -79,22 +94,18 @@ export class RobotController {
       (gltf) => {
         const model = gltf.scene;
 
-        // Auto-scale and center model
         const box = new THREE.Box3().setFromObject(model);
         const size = box.getSize(new THREE.Vector3());
         const center = box.getCenter(new THREE.Vector3());
 
-        // Target height ~ 1.5m
         const targetHeight = 1.5;
         const scaleFactor = targetHeight / Math.max(size.y, 0.1);
         model.scale.setScalar(scaleFactor);
 
-        // Center pivot on base
         model.position.x = -center.x * scaleFactor;
         model.position.y = -box.min.y * scaleFactor;
         model.position.z = -center.z * scaleFactor;
 
-        // Enhance materials
         model.traverse((child) => {
           if (child.isMesh) {
             child.castShadow = true;
@@ -103,7 +114,6 @@ export class RobotController {
               child.material.roughness = 0.3;
               child.material.metalness = 0.7;
               if (this.isCompanion) {
-                // Tint companion robot gold/amber
                 child.material.color = new THREE.Color(0xffaa22);
               }
               if (child.material.map) {
@@ -113,7 +123,6 @@ export class RobotController {
           }
         });
 
-        // Replace fallback once GLB is attached
         if (this.fallbackMesh) {
           this.group.remove(this.fallbackMesh);
           this.fallbackMesh = null;
@@ -133,7 +142,6 @@ export class RobotController {
   createFallbackRobot() {
     const group = new THREE.Group();
 
-    // Sleek White/Silver & Cyber-Cyan Main Body
     const bodyGeo = new THREE.BoxGeometry(0.85, 0.8, 0.65);
     const bodyMat = new THREE.MeshStandardMaterial({
       color: this.isCompanion ? 0x223344 : 0xf0f4f8,
@@ -145,7 +153,6 @@ export class RobotController {
     body.castShadow = true;
     group.add(body);
 
-    // Front Screen
     const screenGeo = new THREE.PlaneGeometry(0.5, 0.65);
     const screenMat = new THREE.MeshStandardMaterial({
       color: this.isCompanion ? 0xffb703 : 0x00f0ff,
@@ -157,7 +164,6 @@ export class RobotController {
     screen.position.set(0, 0.6, 0.33);
     group.add(screen);
 
-    // Left & Right Wheels
     const wheelGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.14, 24);
     const wheelMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7, metalness: 0.5 });
     
@@ -177,7 +183,6 @@ export class RobotController {
   }
 
   createSensorAccessories() {
-    // 1. RPLiDAR A1 Elevated Dome
     const lidarGeo = new THREE.CylinderGeometry(0.14, 0.16, 0.14, 20);
     const lidarMat = new THREE.MeshStandardMaterial({
       color: 0x0f172a,
@@ -188,7 +193,6 @@ export class RobotController {
     this.lidarMesh.position.set(0, 1.55, 0);
     this.group.add(this.lidarMesh);
 
-    // Visible Laser Ray
     const beamGeo = new THREE.ConeGeometry(0.04, 3.0, 8);
     const beamMat = new THREE.MeshBasicMaterial({
       color: this.isCompanion ? 0xffb703 : 0x00f0ff,
@@ -200,7 +204,6 @@ export class RobotController {
     this.lidarBeam.position.set(0, 0, 1.5);
     this.lidarMesh.add(this.lidarBeam);
 
-    // Dual Forward Headlights
     this.headlight = new THREE.SpotLight(0xffffff, 3.2, 24, Math.PI / 4.5, 0.35, 1.2);
     this.headlight.position.set(0, 1.3, 0.35);
     this.headlight.target.position.set(0, 0.2, 8);
@@ -256,7 +259,7 @@ export class RobotController {
       this.lidarCooldown -= delta;
     }
 
-    // If companion in follow mode
+    // Process Kinematics / Autonomous
     if (this.isCompanion && leaderRobot) {
       this.updateCompanionFollow(delta, leaderRobot, environment);
     } else if (this.autoMode !== 'MANUAL') {
@@ -266,21 +269,20 @@ export class RobotController {
       if (this.pathLineMesh) this.pathLineMesh.visible = false;
     }
 
-    // Update 3D Obstacle Sensor Rays
+    // 1. Suspension & Ramp Elevation Physics
+    this.updateSuspensionAndTerrain(delta, environment);
+
+    // 2. Sensor Rays
     if (!this.isCompanion) {
       this.updateSensorRays(environment);
     }
 
-    // Dynamic Pitch Tilt
-    const targetPitch = (this.linearSpeed / this.maxSpeed) * -0.05;
-    this.group.rotation.x = THREE.MathUtils.lerp(this.group.rotation.x, targetPitch, 0.1);
-
-    // Rotate RPLiDAR Dome
+    // 3. Rotate RPLiDAR Dome
     if (this.lidarMesh) {
       this.lidarMesh.rotation.y += delta * 15;
     }
 
-    // Solar Charging Check
+    // 4. Solar Charging Check
     const distToCharger = this.group.position.distanceTo(environment.chargerPosition);
     if (distToCharger < 2.8) {
       if (!this.isCharging && !this.isCompanion) {
@@ -293,17 +295,64 @@ export class RobotController {
       this.battery = Math.max(0, this.battery - 0.018 * delta);
     }
 
-    // Motor Sound (primary robot only)
+    // 5. Motor Sound
     if (!this.isCompanion) {
       audio.updateMotorSound(this.linearSpeed / this.maxSpeed);
     }
 
-    // LiDAR Wave Expansion
+    // 6. LiDAR Wave Expansion
     this.updateLidarWaves(delta, relicManager);
   }
 
+  updateSuspensionAndTerrain(delta, environment) {
+    const posX = this.group.position.x;
+    const posZ = this.group.position.z;
+
+    // Get exact ground height from ramps and platforms
+    const targetY = environment.getTerrainHeight(posX, posZ);
+    const terrainNormal = environment.getTerrainNormal(posX, posZ);
+
+    // Spring-damper suspension height interpolation
+    this.group.position.y = THREE.MathUtils.lerp(this.group.position.y, targetY, delta * 12);
+
+    // Slope Pitch calculation (based on heading vs terrain normal)
+    const forwardVec = new THREE.Vector3(Math.sin(this.heading), 0, Math.cos(this.heading));
+    const rightVec = new THREE.Vector3(Math.cos(this.heading), 0, -Math.sin(this.heading));
+
+    const slopePitch = forwardVec.dot(new THREE.Vector3(-terrainNormal.x, 0, -terrainNormal.z)) * 0.9;
+    const slopeRoll = rightVec.dot(new THREE.Vector3(-terrainNormal.x, 0, -terrainNormal.z)) * 0.9;
+
+    // Acceleration pitch squat + Centrifugal roll on turns
+    const accelPitch = (this.linearSpeed / this.maxSpeed) * -0.06;
+    const turnCentrifugalRoll = (this.angularSpeed / this.turnSpeed) * (this.linearSpeed / this.maxSpeed) * 0.12;
+
+    this.targetPitch = slopePitch + accelPitch;
+    this.targetRoll = slopeRoll + turnCentrifugalRoll;
+
+    this.currentPitch = THREE.MathUtils.lerp(this.currentPitch, this.targetPitch, delta * 8);
+    this.currentRoll = THREE.MathUtils.lerp(this.currentRoll, this.targetRoll, delta * 8);
+
+    // Apply pitch and roll to chassis group
+    this.group.rotation.x = this.currentPitch;
+    this.group.rotation.z = this.currentRoll;
+
+    // Update IMU Telemetry
+    const slopeAngleRad = Math.acos(THREE.MathUtils.clamp(terrainNormal.y, -1, 1));
+    this.imu.slopeDeg = Math.round(THREE.MathUtils.radToDeg(slopeAngleRad));
+    this.imu.pitchDeg = Math.round(THREE.MathUtils.radToDeg(this.currentPitch));
+    this.imu.rollDeg = Math.round(THREE.MathUtils.radToDeg(this.currentRoll));
+
+    const accelG = Math.abs(this.linearSpeed / this.maxSpeed) * 0.6;
+    const turnG = Math.abs((this.angularSpeed * this.linearSpeed) / 10.0);
+    this.imu.gForce = parseFloat((1.0 + Math.hypot(accelG, turnG)).toFixed(2));
+
+    // Odometry slip accumulation over distance
+    if (Math.abs(this.linearSpeed) > 0.5) {
+      this.imu.odometryDrift = Math.min(4.8, this.imu.odometryDrift + Math.abs(this.linearSpeed) * 0.0004 * delta);
+    }
+  }
+
   updateCompanionFollow(delta, leader, environment) {
-    // Follow 3.5 meters behind and slightly to the right of leader
     const offsetDistance = 3.5;
     const targetPos = leader.group.position.clone().add(new THREE.Vector3(
       -Math.sin(leader.heading) * offsetDistance + 1.2,
@@ -342,12 +391,10 @@ export class RobotController {
     if (this.battery > 0) {
       if (keys.forward) targetLinear += 1.0;
       if (keys.backward) targetLinear -= 1.0;
-      // Fixed: Turning Left decreases heading (rotates CCW / towards -X); Turning Right increases heading (rotates CW / towards +X)
       if (keys.left) targetAngular -= 1.0;
       if (keys.right) targetAngular += 1.0;
     }
 
-    // Linear Velocity with Differential Acceleration & Active Braking
     if (targetLinear > 0) {
       if (this.linearSpeed < 0) {
         this.linearSpeed = Math.min(0, this.linearSpeed + this.brakeForce * delta);
@@ -370,16 +417,13 @@ export class RobotController {
       }
     }
 
-    // Angular Speed with Rotational Momentum
     const targetAngularVel = targetAngular * this.turnSpeed;
     this.angularSpeed = THREE.MathUtils.lerp(this.angularSpeed, targetAngularVel, delta * this.turnAcceleration);
 
-    // Apply Rotation
     this.heading += this.angularSpeed * delta;
     this.heading = (this.heading + Math.PI) % (2 * Math.PI) - Math.PI;
     this.group.rotation.y = this.heading;
 
-    // Apply Linear Translation with Smooth Sliding Collision
     this.applyMovementWithCollision(this.linearSpeed * delta, environment);
     this.animateWheels(delta);
   }
@@ -439,7 +483,7 @@ export class RobotController {
     if (!this.sensorRayGroup) return;
 
     this.sensorRayGroup.position.copy(this.group.position);
-    this.sensorRayGroup.position.y = 0.5;
+    this.sensorRayGroup.position.y += 0.5;
 
     const rayDist = 4.0;
     this.sensorRayData.forEach(({ angle, line, mat }) => {
@@ -452,7 +496,7 @@ export class RobotController {
 
       const endWorld = new THREE.Vector3(
         this.group.position.x + Math.sin(totalAngle) * rayDist,
-        0.5,
+        this.group.position.y + 0.5,
         this.group.position.z + Math.cos(totalAngle) * rayDist
       );
 
@@ -474,10 +518,6 @@ export class RobotController {
       }
     });
   }
-
-  // ==========================================
-  // AUTONOMOUS NAVIGATION
-  // ==========================================
 
   setAutonomousDestination(target, name = 'Target Waypoint') {
     this.targetWaypoint = target.clone();
@@ -633,16 +673,12 @@ export class RobotController {
       const t = i / steps;
       const px = THREE.MathUtils.lerp(currentPos.x, this.targetWaypoint.x, t);
       const pz = THREE.MathUtils.lerp(currentPos.z, this.targetWaypoint.z, t);
-      posAttr.setXYZ(i, px, 0.05, pz);
+      posAttr.setXYZ(i, px, currentPos.y + 0.05, pz);
     }
 
     posAttr.needsUpdate = true;
     this.pathLineMesh.geometry.setDrawRange(0, steps + 1);
   }
-
-  // ==========================================
-  // ROBOTIC CLI COMMAND EXECUTOR
-  // ==========================================
 
   executeCommandString(cmdStr, environment, relicManager, pointCloudManager = null) {
     const raw = cmdStr.trim().toLowerCase();
@@ -753,9 +789,9 @@ export class RobotController {
 
     this.lidarCooldown = 1.2;
     this.battery = Math.max(0, this.battery - 2.5);
+    this.imu.odometryDrift = 0.0; // Reset SLAM sensor drift
     audio.playLidarPulse();
 
-    // High-visibility bright cyan wave ring
     const waveGeo = new THREE.RingGeometry(0.3, 0.8, 64);
     const waveMat = new THREE.MeshBasicMaterial({
       color: 0x00f0ff,
@@ -766,7 +802,7 @@ export class RobotController {
     const waveMesh = new THREE.Mesh(waveGeo, waveMat);
     waveMesh.rotation.x = -Math.PI / 2;
     waveMesh.position.copy(this.group.position);
-    waveMesh.position.y = 0.3;
+    waveMesh.position.y += 0.3;
     this.scene.add(waveMesh);
 
     this.lidarWaves.push({
@@ -778,7 +814,6 @@ export class RobotController {
       speed: 26.0
     });
 
-    // Add SLAM point cloud particles around the scanned zone
     if (pointCloudManager && environment) {
       pointCloudManager.addScanCloud(this.group.position, 24.0, 300, environment);
     }
@@ -812,6 +847,8 @@ export class RobotController {
     this.linearSpeed = 0;
     this.angularSpeed = 0;
     this.heading = 0;
+    this.currentPitch = 0;
+    this.currentRoll = 0;
     this.group.rotation.set(0, 0, 0);
   }
 }

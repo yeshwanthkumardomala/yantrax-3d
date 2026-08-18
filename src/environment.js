@@ -1,12 +1,16 @@
 import * as THREE from 'three';
 
 export class Environment {
-  constructor(scene) {
+  constructor(scene, physicsWorld = null) {
     this.scene = scene;
+    this.physicsWorld = physicsWorld;
     this.colliders = [];
+    this.ramps = [];
+    this.platforms = [];
     this.torches = [];
-    this.currentLevel = 'hampi'; // 'hampi', 'ajanta', 'nalanda'
-    this.timeOfDay = 'day'; // 'day', 'sunset', 'night'
+    this.banners = [];
+    this.currentLevel = 'hampi';
+    this.timeOfDay = 'day';
     this.chargerPosition = new THREE.Vector3(0, 0, 0);
 
     this.envGroup = new THREE.Group();
@@ -19,11 +23,21 @@ export class Environment {
     this.applyLighting(this.timeOfDay);
   }
 
+  setPhysicsWorld(pw) {
+    this.physicsWorld = pw;
+  }
+
   clearEnvironment() {
     this.colliders = [];
+    this.ramps = [];
+    this.platforms = [];
     this.torches = [];
+    this.banners = [];
 
-    // Remove old environment objects
+    if (this.physicsWorld) {
+      this.physicsWorld.clearDynamicBodies();
+    }
+
     while (this.envGroup.children.length > 0) {
       const obj = this.envGroup.children[0];
       this.envGroup.remove(obj);
@@ -48,158 +62,117 @@ export class Environment {
     }
 
     this.createSolarChargingStation();
+    this.spawnDynamicPhysicsObjects(levelId);
     this.applyLighting(this.timeOfDay);
   }
 
-  setTimeOfDay(time) {
-    this.timeOfDay = time;
-    this.applyLighting(time);
+  // ==========================================
+  // TERRAIN ELEVATION & RAMP MATH
+  // ==========================================
+
+  getTerrainHeight(x, z) {
+    let maxHeight = 0;
+
+    // Check elevated platforms
+    for (const plat of this.platforms) {
+      if (
+        x >= plat.minX && x <= plat.maxX &&
+        z >= plat.minZ && z <= plat.maxZ
+      ) {
+        maxHeight = Math.max(maxHeight, plat.height);
+      }
+    }
+
+    // Check sloped ramps
+    for (const ramp of this.ramps) {
+      if (
+        x >= ramp.minX && x <= ramp.maxX &&
+        z >= ramp.minZ && z <= ramp.maxZ
+      ) {
+        let t = 0;
+        if (ramp.axis === 'z') {
+          t = (z - ramp.startZ) / (ramp.endZ - ramp.startZ);
+        } else {
+          t = (x - ramp.startX) / (ramp.endX - ramp.startX);
+        }
+        t = THREE.MathUtils.clamp(t, 0, 1);
+        const rampHeight = THREE.MathUtils.lerp(ramp.startHeight, ramp.endHeight, t);
+        maxHeight = Math.max(maxHeight, rampHeight);
+      }
+    }
+
+    return maxHeight;
   }
 
-  applyLighting(timeOfDay) {
-    // Clear old lighting
-    while (this.lightingGroup.children.length > 0) {
-      const light = this.lightingGroup.children[0];
-      this.lightingGroup.remove(light);
-      if (light.dispose) light.dispose();
-    }
+  getTerrainNormal(x, z) {
+    const eps = 0.4;
+    const hL = this.getTerrainHeight(x - eps, z);
+    const hR = this.getTerrainHeight(x + eps, z);
+    const hD = this.getTerrainHeight(x, z - eps);
+    const hU = this.getTerrainHeight(x, z + eps);
 
-    if (this.skyMesh) {
-      this.scene.remove(this.skyMesh);
-      this.skyMesh.geometry.dispose();
-      this.skyMesh.material.dispose();
-      this.skyMesh = null;
-    }
-
-    if (this.currentLevel === 'ajanta') {
-      // Subterranean Cavern Lighting (Moody, dark with glowing crystal lights)
-      this.scene.background = new THREE.Color(0x050811);
-      this.scene.fog = new THREE.FogExp2(0x050811, 0.025);
-
-      const caveAmbient = new THREE.AmbientLight(0x18243b, 0.9);
-      this.lightingGroup.add(caveAmbient);
-
-      const centerPoint = new THREE.PointLight(0x00f0ff, 1.5, 30);
-      centerPoint.position.set(0, 10, 0);
-      this.lightingGroup.add(centerPoint);
-      return;
-    }
-
-    if (timeOfDay === 'day') {
-      this.scene.background = new THREE.Color(0xd6ecff);
-      this.scene.fog = new THREE.Fog(0xd8ecff, 45, 160);
-
-      const hemiLight = new THREE.HemisphereLight(0xffffff, 0xd4c4a8, 1.25);
-      hemiLight.position.set(0, 50, 0);
-      this.lightingGroup.add(hemiLight);
-
-      const sunLight = new THREE.DirectionalLight(0xfffaed, 2.5);
-      sunLight.position.set(35, 55, 30);
-      sunLight.castShadow = true;
-      sunLight.shadow.mapSize.width = 2048;
-      sunLight.shadow.mapSize.height = 2048;
-      sunLight.shadow.camera.near = 10;
-      sunLight.shadow.camera.far = 130;
-      sunLight.shadow.camera.left = -45;
-      sunLight.shadow.camera.right = 45;
-      sunLight.shadow.camera.top = 45;
-      sunLight.shadow.camera.bottom = -45;
-      sunLight.shadow.bias = -0.0005;
-      this.lightingGroup.add(sunLight);
-
-      const fillLight = new THREE.DirectionalLight(0x90c5fa, 0.85);
-      fillLight.position.set(-30, 25, -30);
-      this.lightingGroup.add(fillLight);
-
-      this.createSkyDome(0x3898ec, 0xeef6ff);
-
-    } else if (timeOfDay === 'sunset') {
-      this.scene.background = new THREE.Color(0x3b1d28);
-      this.scene.fog = new THREE.Fog(0x4a2231, 35, 140);
-
-      const hemiLight = new THREE.HemisphereLight(0xffaa77, 0x552233, 1.1);
-      hemiLight.position.set(0, 50, 0);
-      this.lightingGroup.add(hemiLight);
-
-      const sunLight = new THREE.DirectionalLight(0xff7733, 3.2);
-      sunLight.position.set(55, 18, 20);
-      sunLight.castShadow = true;
-      sunLight.shadow.mapSize.width = 2048;
-      sunLight.shadow.mapSize.height = 2048;
-      sunLight.shadow.bias = -0.0005;
-      this.lightingGroup.add(sunLight);
-
-      const fillLight = new THREE.DirectionalLight(0x993366, 1.2);
-      fillLight.position.set(-35, 15, -25);
-      this.lightingGroup.add(fillLight);
-
-      this.createSkyDome(0x6b1d3d, 0xff9944);
-
-    } else if (timeOfDay === 'night') {
-      this.scene.background = new THREE.Color(0x04060d);
-      this.scene.fog = new THREE.Fog(0x060914, 30, 110);
-
-      const hemiLight = new THREE.HemisphereLight(0x1a2e4c, 0x050912, 0.6);
-      hemiLight.position.set(0, 50, 0);
-      this.lightingGroup.add(hemiLight);
-
-      const moonLight = new THREE.DirectionalLight(0x60a5fa, 1.2);
-      moonLight.position.set(-30, 50, 20);
-      moonLight.castShadow = true;
-      moonLight.shadow.mapSize.width = 2048;
-      moonLight.shadow.mapSize.height = 2048;
-      this.lightingGroup.add(moonLight);
-
-      this.createSkyDome(0x060c1c, 0x111c33);
-    }
+    const normal = new THREE.Vector3(hL - hR, 2 * eps, hD - hU).normalize();
+    return normal;
   }
 
-  createSkyDome(topColorHex, bottomColorHex) {
-    const vertexShader = `
-      varying vec3 vWorldPosition;
-      void main() {
-        vec4 worldPosition = modelMatrix * vec4(position, 1.0);
-        vWorldPosition = worldPosition.xyz;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }
-    `;
+  addPlatform(x, z, width, depth, height, mat) {
+    const geo = new THREE.BoxGeometry(width, height, depth);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(x, height / 2, z);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    this.envGroup.add(mesh);
 
-    const fragmentShader = `
-      uniform vec3 topColor;
-      uniform vec3 bottomColor;
-      uniform float offset;
-      uniform float exponent;
-      varying vec3 vWorldPosition;
-      void main() {
-        float h = normalize(vWorldPosition + offset).y;
-        gl_FragColor = vec4(mix(bottomColor, topColor, max(pow(max(h, 0.0), exponent), 0.0)), 1.0);
-      }
-    `;
-
-    const uniforms = {
-      topColor: { value: new THREE.Color(topColorHex) },
-      bottomColor: { value: new THREE.Color(bottomColorHex) },
-      offset: { value: 33 },
-      exponent: { value: 0.6 }
-    };
-
-    const skyGeo = new THREE.SphereGeometry(180, 32, 15);
-    const skyMat = new THREE.ShaderMaterial({
-      vertexShader,
-      fragmentShader,
-      uniforms,
-      side: THREE.BackSide
+    this.platforms.push({
+      minX: x - width / 2,
+      maxX: x + width / 2,
+      minZ: z - depth / 2,
+      maxZ: z + depth / 2,
+      height
     });
+  }
 
-    this.skyMesh = new THREE.Mesh(skyGeo, skyMat);
-    this.scene.add(this.skyMesh);
+  addRamp(startX, startZ, endX, endZ, width, startHeight, endHeight, axis = 'z', mat = null) {
+    const length = axis === 'z' ? Math.abs(endZ - startZ) : Math.abs(endX - startX);
+    const heightDiff = Math.abs(endHeight - startHeight);
+    const hypot = Math.hypot(length, heightDiff);
+    const angle = Math.atan2(endHeight - startHeight, length);
+
+    const geo = new THREE.BoxGeometry(
+      axis === 'z' ? width : hypot,
+      0.35,
+      axis === 'z' ? hypot : width
+    );
+
+    const rampMesh = new THREE.Mesh(geo, mat);
+    const midX = (startX + endX) / 2;
+    const midZ = (startZ + endZ) / 2;
+    const midY = (startHeight + endHeight) / 2;
+
+    rampMesh.position.set(midX, midY, midZ);
+    if (axis === 'z') {
+      rampMesh.rotation.x = -angle;
+    } else {
+      rampMesh.rotation.z = angle;
+    }
+    rampMesh.castShadow = true;
+    rampMesh.receiveShadow = true;
+    this.envGroup.add(rampMesh);
+
+    this.ramps.push({
+      startX, startZ, endX, endZ,
+      minX: Math.min(startX, endX) - (axis === 'z' ? width / 2 : 0),
+      maxX: Math.max(startX, endX) + (axis === 'z' ? width / 2 : 0),
+      minZ: Math.min(startZ, endZ) - (axis === 'x' ? width / 2 : 0),
+      maxZ: Math.max(startZ, endZ) + (axis === 'x' ? width / 2 : 0),
+      startHeight, endHeight, axis
+    });
   }
 
   // ==========================================
-  // LEVEL 1: HAMPI TEMPLE COURTYARD
+  // LEVEL 1: HAMPI TEMPLE COURTYARD WITH RAMPS
   // ==========================================
   buildHampiCourtyard() {
-    // Floor
     const groundGeo = new THREE.PlaneGeometry(90, 90, 45, 45);
     const groundMat = new THREE.MeshStandardMaterial({ color: 0xdfd3be, roughness: 0.75, metalness: 0.1 });
     const ground = new THREE.Mesh(groundGeo, groundMat);
@@ -207,20 +180,34 @@ export class Environment {
     ground.receiveShadow = true;
     this.envGroup.add(ground);
 
-    // Stone pathway cross
     const pathMat = new THREE.MeshStandardMaterial({ color: 0xbaa892, roughness: 0.65 });
-    const pathH = new THREE.Mesh(new THREE.PlaneGeometry(80, 8), pathMat);
-    pathH.rotation.x = -Math.PI / 2;
-    pathH.position.y = 0.015;
-    pathH.receiveShadow = true;
-    this.envGroup.add(pathH);
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0xd6c7b0, roughness: 0.65, metalness: 0.2 });
+    const carvedMat = new THREE.MeshStandardMaterial({ color: 0xa8967e, roughness: 0.5, metalness: 0.3 });
 
-    const pathV = new THREE.Mesh(new THREE.PlaneGeometry(8, 80), pathMat);
-    pathV.rotation.x = -Math.PI / 2;
-    pathV.position.y = 0.015;
-    pathV.receiveShadow = true;
-    this.envGroup.add(pathV);
+    // Raised Grand Temple Pavilion Terrace at North (Height: 2.2m)
+    this.addPlatform(0, -28, 22, 16, 2.2, stoneMat);
 
+    // North Incline Ramp Leading Up to Pavilion (Ascends from z=-14 to z=-20, Height: 0 to 2.2m)
+    this.addRamp(0, -14, 0, -20, 6.0, 0.0, 2.2, 'z', pathMat);
+
+    // East Elevated Look-Out Plinth (Height: 1.6m)
+    this.addPlatform(26, 0, 14, 16, 1.6, stoneMat);
+    // East Access Ramp
+    this.addRamp(15, 0, 20, 0, 5.0, 0.0, 1.6, 'x', pathMat);
+
+    // West Elevated Look-Out Plinth (Height: 1.6m)
+    this.addPlatform(-26, 0, 14, 16, 1.6, stoneMat);
+    // West Access Ramp
+    this.addRamp(-15, 0, -20, 0, 5.0, 0.0, 1.6, 'x', pathMat);
+
+    // Shrine Canopy on Top of Terrace
+    const shrineRoof = new THREE.Mesh(new THREE.ConeGeometry(8, 4.5, 4), carvedMat);
+    shrineRoof.rotation.y = Math.PI / 4;
+    shrineRoof.position.set(0, 8.5, -28);
+    shrineRoof.castShadow = true;
+    this.envGroup.add(shrineRoof);
+
+    // Grid helper
     const gridHelper = new THREE.GridHelper(80, 40, 0x3898ec, 0x8898aa);
     gridHelper.position.y = 0.02;
     this.envGroup.add(gridHelper);
@@ -228,145 +215,84 @@ export class Environment {
     // Boundary walls
     this.createBoundaryWalls(0xc8bba6);
 
-    // Classical Indian temple pillars
-    const stoneMat = new THREE.MeshStandardMaterial({ color: 0xd6c7b0, roughness: 0.65, metalness: 0.2 });
-    const carvedMat = new THREE.MeshStandardMaterial({ color: 0xa8967e, roughness: 0.5, metalness: 0.3 });
-
+    // Temple Pillars
     const pillarPositions = [
       { x: -10, z: -10 }, { x: 10, z: -10 },
       { x: -10, z: 10 },  { x: 10, z: 10 },
-      { x: -26, z: -18 }, { x: -26, z: 18 },
-      { x: 26, z: -18 },  { x: 26, z: 18 },
-      { x: -18, z: -26 }, { x: 18, z: -26 },
       { x: -18, z: 26 },  { x: 18, z: 26 },
-      { x: -30, z: 0 },   { x: 30, z: 0 }
+      { x: -7, z: -28, y: 2.2 }, { x: 7, z: -28, y: 2.2 } // Pillars on terrace
     ];
 
     pillarPositions.forEach(pos => {
-      this.createTemplePillar(pos.x, pos.z, stoneMat, carvedMat);
+      this.createTemplePillar(pos.x, pos.z, stoneMat, carvedMat, pos.y || 0);
     });
 
-    // Torana archways
-    [-10, 10].forEach(z => {
-      const arch = new THREE.Mesh(new THREE.BoxGeometry(20, 1.2, 2.2), stoneMat);
-      arch.position.set(0, 7.3, z);
-      arch.castShadow = true;
-      arch.receiveShadow = true;
-      this.envGroup.add(arch);
-    });
-
-    // Central Temple Shrine Pavilion
-    const shrine = new THREE.Group();
-    shrine.position.set(0, 0, -28);
-    const steps = new THREE.Mesh(new THREE.BoxGeometry(12, 0.6, 12), stoneMat);
-    steps.position.y = 0.3;
-    steps.receiveShadow = true;
-    shrine.add(steps);
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(7, 4, 4), carvedMat);
-    roof.rotation.y = Math.PI / 4;
-    roof.position.y = 6.5;
-    roof.castShadow = true;
-    shrine.add(roof);
-    this.envGroup.add(shrine);
-    this.colliders.push(new THREE.Box3().setFromObject(shrine));
+    // Flowing Temple Banners (Cloth simulation)
+    this.createTempleBanners();
 
     // Trees
     this.createVegetation();
   }
 
   // ==========================================
-  // LEVEL 2: AJANTA & ELLORA CAVE VAULT
+  // LEVEL 2: AJANTA CAVES WITH ROCK RAMPS
   // ==========================================
   buildAjantaCaves() {
-    // Dark volcanic basalt ground
     const groundGeo = new THREE.PlaneGeometry(90, 90, 30, 30);
-    const groundMat = new THREE.MeshStandardMaterial({
-      color: 0x1a2130,
-      roughness: 0.9,
-      metalness: 0.2
-    });
+    const groundMat = new THREE.MeshStandardMaterial({ color: 0x1a2130, roughness: 0.9, metalness: 0.2 });
     const ground = new THREE.Mesh(groundGeo, groundMat);
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
     this.envGroup.add(ground);
 
-    // Cave Grid
+    const rockMat = new THREE.MeshStandardMaterial({ color: 0x222c3d, roughness: 0.85, metalness: 0.15 });
+
+    // Rock-cut Central Stupa Tier Platform (Height: 1.8m)
+    this.addPlatform(0, -26, 20, 16, 1.8, rockMat);
+    this.addRamp(0, -13, 0, -18, 5.5, 0.0, 1.8, 'z', rockMat);
+
+    // South Raised Meditation Terrace (Height: 1.4m)
+    this.addPlatform(0, 26, 18, 14, 1.4, rockMat);
+    this.addRamp(0, 14, 0, 19, 5.0, 0.0, 1.4, 'z', rockMat);
+
     const gridHelper = new THREE.GridHelper(80, 40, 0x00f0ff, 0x1e3a5f);
     gridHelper.position.y = 0.02;
     this.envGroup.add(gridHelper);
 
-    // Cave Stone Cavern Walls & Arched Ceiling
-    const caveRockMat = new THREE.MeshStandardMaterial({
-      color: 0x151c28,
-      roughness: 0.95,
-      metalness: 0.1
-    });
-
     this.createBoundaryWalls(0x151c28, 7.5);
 
-    // Rock-cut monolithic Buddhist/Hindu Chaitya Pillars
-    const chaityaMat = new THREE.MeshStandardMaterial({ color: 0x222c3d, roughness: 0.85, metalness: 0.15 });
+    // Chaitya Pillars
     const pillarPositions = [
       { x: -14, z: -14 }, { x: 14, z: -14 },
       { x: -14, z: 14 },  { x: 14, z: 14 },
-      { x: -24, z: 0 },   { x: 24, z: 0 },
-      { x: 0, z: -24 },   { x: 0, z: 24 }
+      { x: -24, z: 0 },   { x: 24, z: 0 }
     ];
 
     pillarPositions.forEach(pos => {
-      const pGroup = new THREE.Group();
-      pGroup.position.set(pos.x, 0, pos.z);
-
-      const base = new THREE.Mesh(new THREE.OctahedronGeometry(1.6, 0), chaityaMat);
-      base.position.y = 1.0;
-      base.castShadow = true;
-      pGroup.add(base);
-
-      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 1.0, 7.0, 8), chaityaMat);
-      shaft.position.y = 4.0;
-      shaft.castShadow = true;
-      pGroup.add(shaft);
-
-      // Glowing mineral crystal cluster atop pillar
-      const crystalGeo = new THREE.DodecahedronGeometry(0.65);
-      const crystalMat = new THREE.MeshStandardMaterial({
-        color: 0x00f0ff,
-        emissive: 0x00c8ff,
-        emissiveIntensity: 0.9,
-        roughness: 0.1
-      });
-      const crystal = new THREE.Mesh(crystalGeo, crystalMat);
-      crystal.position.y = 7.8;
-      pGroup.add(crystal);
-
-      // Point light from crystal
-      const pLight = new THREE.PointLight(0x00f0ff, 1.2, 12);
-      pLight.position.y = 8.0;
-      pGroup.add(pLight);
-
-      this.envGroup.add(pGroup);
-      this.colliders.push(new THREE.Box3().setFromObject(pGroup));
+      this.createChaityaPillar(pos.x, pos.z, rockMat);
     });
 
-    // Flickering Wall Torches
     this.createWallTorches();
   }
 
   // ==========================================
-  // LEVEL 3: NALANDA SACRED LIBRARY & VAULT
+  // LEVEL 3: NALANDA LIBRARY WITH CATWALKS
   // ==========================================
   buildNalandaLibrary() {
-    // Polished Red Terracotta Brick Floor
     const groundGeo = new THREE.PlaneGeometry(90, 90, 30, 30);
-    const groundMat = new THREE.MeshStandardMaterial({
-      color: 0x8a3324, // Terracotta red brick
-      roughness: 0.55,
-      metalness: 0.15
-    });
+    const groundMat = new THREE.MeshStandardMaterial({ color: 0x8a3324, roughness: 0.55, metalness: 0.15 });
     const ground = new THREE.Mesh(groundGeo, groundMat);
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
     this.envGroup.add(ground);
+
+    const brickMat = new THREE.MeshStandardMaterial({ color: 0x73291d, roughness: 0.6 });
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x4a2a18, roughness: 0.7, metalness: 0.1 });
+    const bookMat = new THREE.MeshStandardMaterial({ color: 0xdfb548, roughness: 0.6 });
+
+    // Raised Library Mezzanine Platform (Height: 2.0m)
+    this.addPlatform(0, -24, 26, 16, 2.0, brickMat);
+    this.addRamp(0, -11, 0, -16, 6.0, 0.0, 2.0, 'z', woodMat);
 
     const gridHelper = new THREE.GridHelper(80, 40, 0xffb703, 0x5a2318);
     gridHelper.position.y = 0.02;
@@ -374,17 +300,12 @@ export class Environment {
 
     this.createBoundaryWalls(0x6b281d, 5.0);
 
-    // Ancient Library Manuscript Bookcases & Astrolabes
-    const woodMat = new THREE.MeshStandardMaterial({ color: 0x4a2a18, roughness: 0.7, metalness: 0.1 });
-    const bookMat = new THREE.MeshStandardMaterial({ color: 0xdfb548, roughness: 0.6 });
-
+    // Bookcases
     const shelfPositions = [
       { x: -16, z: -16, rot: 0 },
       { x: 16, z: -16, rot: 0 },
       { x: -16, z: 16, rot: 0 },
-      { x: 16, z: 16, rot: 0 },
-      { x: -28, z: 0, rot: Math.PI / 2 },
-      { x: 28, z: 0, rot: Math.PI / 2 }
+      { x: 16, z: 16, rot: 0 }
     ];
 
     shelfPositions.forEach(pos => {
@@ -392,14 +313,12 @@ export class Environment {
       shelf.position.set(pos.x, 0, pos.z);
       shelf.rotation.y = pos.rot;
 
-      // Wooden bookcase frame
       const frame = new THREE.Mesh(new THREE.BoxGeometry(7.0, 5.0, 1.2), woodMat);
       frame.position.y = 2.5;
       frame.castShadow = true;
       frame.receiveShadow = true;
       shelf.add(frame);
 
-      // Glowing ancient scrolls & manuscript bundles
       for (let row = 0; row < 3; row++) {
         const bookRoll = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.4, 0.9), bookMat);
         bookRoll.position.set(0, 1.2 + row * 1.3, 0);
@@ -409,30 +328,85 @@ export class Environment {
       this.envGroup.add(shelf);
       this.colliders.push(new THREE.Box3().setFromObject(shelf));
     });
-
-    // Central Celestial Globe / Astrolabe
-    const astroGroup = new THREE.Group();
-    astroGroup.position.set(0, 0, -26);
-
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 3.0, 1.2, 16), woodMat);
-    base.position.y = 0.6;
-    astroGroup.add(base);
-
-    const ring1 = new THREE.Mesh(new THREE.TorusGeometry(2.2, 0.12, 16, 32), new THREE.MeshStandardMaterial({ color: 0xffd700, metalness: 0.9 }));
-    ring1.position.y = 3.2;
-    astroGroup.add(ring1);
-
-    const ring2 = ring1.clone();
-    ring2.rotation.x = Math.PI / 3;
-    astroGroup.add(ring2);
-
-    this.envGroup.add(astroGroup);
-    this.colliders.push(new THREE.Box3().setFromObject(astroGroup));
   }
 
-  createTemplePillar(x, z, stoneMat, carvedMat) {
+  // ==========================================
+  // DYNAMIC PUSHABLE PHYSICS OBJECTS
+  // ==========================================
+  spawnDynamicPhysicsObjects(levelId) {
+    if (!this.physicsWorld) return;
+
+    // 1. Excavation Wooden Crates (Mass: 1.5kg, pushable)
+    const crateMat = new THREE.MeshStandardMaterial({
+      color: 0xa06d44,
+      roughness: 0.8,
+      metalness: 0.1
+    });
+
+    const cratePositions = [
+      { x: -5, z: 4 }, { x: 5, z: 4 },
+      { x: -8, z: -6 }, { x: 8, z: -6 },
+      { x: -12, z: 8 }, { x: 12, z: 8 },
+      { x: 3, z: 12 }, { x: -3, z: 12 }
+    ];
+
+    cratePositions.forEach((pos, i) => {
+      const size = 0.9 + (i % 3) * 0.25;
+      const crateMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(size, size, size),
+        crateMat
+      );
+      crateMesh.position.set(pos.x, size / 2, pos.z);
+      crateMesh.castShadow = true;
+      crateMesh.receiveShadow = true;
+      this.scene.add(crateMesh);
+
+      this.physicsWorld.addRigidBody(crateMesh, {
+        mass: 1.4,
+        type: 'box',
+        halfSize: new THREE.Vector3(size / 2, size / 2, size / 2),
+        radius: size * 0.6,
+        friction: 0.82,
+        restitution: 0.3
+      });
+    });
+
+    // 2. Ancient Pottery Jars / Terracotta Urns (Mass: 0.8kg, bouncy)
+    const jarMat = new THREE.MeshStandardMaterial({
+      color: 0xc86432,
+      roughness: 0.6,
+      metalness: 0.15
+    });
+
+    const jarPositions = [
+      { x: -6, z: -2 }, { x: 6, z: -2 },
+      { x: -4, z: 8 }, { x: 4, z: 8 },
+      { x: 10, z: -10 }, { x: -10, z: -10 }
+    ];
+
+    jarPositions.forEach(pos => {
+      const jarMesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.35, 0.45, 0.9, 12),
+        jarMat
+      );
+      jarMesh.position.set(pos.x, 0.45, pos.z);
+      jarMesh.castShadow = true;
+      jarMesh.receiveShadow = true;
+      this.scene.add(jarMesh);
+
+      this.physicsWorld.addRigidBody(jarMesh, {
+        mass: 0.8,
+        type: 'cylinder',
+        radius: 0.45,
+        friction: 0.75,
+        restitution: 0.45
+      });
+    });
+  }
+
+  createTemplePillar(x, z, stoneMat, carvedMat, baseY = 0) {
     const group = new THREE.Group();
-    group.position.set(x, 0, z);
+    group.position.set(x, baseY, z);
 
     const base = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.8, 2.0), carvedMat);
     base.position.y = 0.4;
@@ -453,6 +427,53 @@ export class Environment {
 
     this.envGroup.add(group);
     this.colliders.push(new THREE.Box3().setFromObject(group));
+  }
+
+  createChaityaPillar(x, z, chaityaMat) {
+    const pGroup = new THREE.Group();
+    pGroup.position.set(pos_x => pos_x, 0, pos_z => pos_z);
+    pGroup.position.set(x, 0, z);
+
+    const base = new THREE.Mesh(new THREE.OctahedronGeometry(1.6, 0), chaityaMat);
+    base.position.y = 1.0;
+    base.castShadow = true;
+    pGroup.add(base);
+
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 1.0, 7.0, 8), chaityaMat);
+    shaft.position.y = 4.0;
+    shaft.castShadow = true;
+    pGroup.add(shaft);
+
+    const crystal = new THREE.Mesh(
+      new THREE.DodecahedronGeometry(0.65),
+      new THREE.MeshStandardMaterial({ color: 0x00f0ff, emissive: 0x00c8ff, emissiveIntensity: 0.9 })
+    );
+    crystal.position.y = 7.8;
+    pGroup.add(crystal);
+
+    this.envGroup.add(pGroup);
+    this.colliders.push(new THREE.Box3().setFromObject(pGroup));
+  }
+
+  createTempleBanners() {
+    const bannerPositions = [
+      { x: -10, z: -10 }, { x: 10, z: -10 },
+      { x: -10, z: 10 }, { x: 10, z: 10 }
+    ];
+
+    const clothMat = new THREE.MeshStandardMaterial({
+      color: 0xff6600, // Vibrant saffron
+      side: THREE.DoubleSide,
+      roughness: 0.7
+    });
+
+    bannerPositions.forEach(pos => {
+      const bannerGeo = new THREE.PlaneGeometry(1.4, 4.2, 6, 12);
+      const banner = new THREE.Mesh(bannerGeo, clothMat);
+      banner.position.set(pos.x + 1.2, 5.0, pos.z);
+      this.envGroup.add(banner);
+      this.banners.push(banner);
+    });
   }
 
   createBoundaryWalls(colorHex, height = 3.5) {
@@ -553,8 +574,7 @@ export class Environment {
     const treePositions = [
       { x: -34, z: -34 }, { x: 34, z: -34 },
       { x: -34, z: 34 },  { x: 34, z: 34 },
-      { x: -36, z: 0 },   { x: 36, z: 0 },
-      { x: 0, z: 36 }
+      { x: -36, z: 0 },   { x: 36, z: 0 }
     ];
 
     treePositions.forEach(pos => {
@@ -579,12 +599,144 @@ export class Environment {
     });
   }
 
+  setTimeOfDay(time) {
+    this.timeOfDay = time;
+    this.applyLighting(time);
+  }
+
+  applyLighting(timeOfDay) {
+    while (this.lightingGroup.children.length > 0) {
+      const light = this.lightingGroup.children[0];
+      this.lightingGroup.remove(light);
+      if (light.dispose) light.dispose();
+    }
+
+    if (this.skyMesh) {
+      this.scene.remove(this.skyMesh);
+      this.skyMesh.geometry.dispose();
+      this.skyMesh.material.dispose();
+      this.skyMesh = null;
+    }
+
+    if (this.currentLevel === 'ajanta') {
+      this.scene.background = new THREE.Color(0x050811);
+      this.scene.fog = new THREE.FogExp2(0x050811, 0.025);
+
+      const caveAmbient = new THREE.AmbientLight(0x18243b, 0.9);
+      this.lightingGroup.add(caveAmbient);
+
+      const centerPoint = new THREE.PointLight(0x00f0ff, 1.5, 30);
+      centerPoint.position.set(0, 10, 0);
+      this.lightingGroup.add(centerPoint);
+      return;
+    }
+
+    if (timeOfDay === 'day') {
+      this.scene.background = new THREE.Color(0xd6ecff);
+      this.scene.fog = new THREE.Fog(0xd8ecff, 45, 160);
+
+      const hemiLight = new THREE.HemisphereLight(0xffffff, 0xd4c4a8, 1.25);
+      hemiLight.position.set(0, 50, 0);
+      this.lightingGroup.add(hemiLight);
+
+      const sunLight = new THREE.DirectionalLight(0xfffaed, 2.5);
+      sunLight.position.set(35, 55, 30);
+      sunLight.castShadow = true;
+      sunLight.shadow.mapSize.width = 2048;
+      sunLight.shadow.mapSize.height = 2048;
+      this.lightingGroup.add(sunLight);
+
+      const fillLight = new THREE.DirectionalLight(0x90c5fa, 0.85);
+      fillLight.position.set(-30, 25, -30);
+      this.lightingGroup.add(fillLight);
+
+      this.createSkyDome(0x3898ec, 0xeef6ff);
+
+    } else if (timeOfDay === 'sunset') {
+      this.scene.background = new THREE.Color(0x3b1d28);
+      this.scene.fog = new THREE.Fog(0x4a2231, 35, 140);
+
+      const hemiLight = new THREE.HemisphereLight(0xffaa77, 0x552233, 1.1);
+      hemiLight.position.set(0, 50, 0);
+      this.lightingGroup.add(hemiLight);
+
+      const sunLight = new THREE.DirectionalLight(0xff7733, 3.2);
+      sunLight.position.set(55, 18, 20);
+      sunLight.castShadow = true;
+      this.lightingGroup.add(sunLight);
+
+      this.createSkyDome(0x6b1d3d, 0xff9944);
+
+    } else if (timeOfDay === 'night') {
+      this.scene.background = new THREE.Color(0x04060d);
+      this.scene.fog = new THREE.Fog(0x060914, 30, 110);
+
+      const hemiLight = new THREE.HemisphereLight(0x1a2e4c, 0x050912, 0.6);
+      hemiLight.position.set(0, 50, 0);
+      this.lightingGroup.add(hemiLight);
+
+      const moonLight = new THREE.DirectionalLight(0x60a5fa, 1.2);
+      moonLight.position.set(-30, 50, 20);
+      moonLight.castShadow = true;
+      this.lightingGroup.add(moonLight);
+
+      this.createSkyDome(0x060c1c, 0x111c33);
+    }
+  }
+
+  createSkyDome(topColorHex, bottomColorHex) {
+    const vertexShader = `
+      varying vec3 vWorldPosition;
+      void main() {
+        vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+        vWorldPosition = worldPosition.xyz;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `;
+
+    const fragmentShader = `
+      uniform vec3 topColor;
+      uniform vec3 bottomColor;
+      uniform float offset;
+      uniform float exponent;
+      varying vec3 vWorldPosition;
+      void main() {
+        float h = normalize(vWorldPosition + offset).y;
+        gl_FragColor = vec4(mix(bottomColor, topColor, max(pow(max(h, 0.0), exponent), 0.0)), 1.0);
+      }
+    `;
+
+    const uniforms = {
+      topColor: { value: new THREE.Color(topColorHex) },
+      bottomColor: { value: new THREE.Color(bottomColorHex) },
+      offset: { value: 33 },
+      exponent: { value: 0.6 }
+    };
+
+    const skyGeo = new THREE.SphereGeometry(180, 32, 15);
+    const skyMat = new THREE.ShaderMaterial({
+      vertexShader,
+      fragmentShader,
+      uniforms,
+      side: THREE.BackSide
+    });
+
+    this.skyMesh = new THREE.Mesh(skyGeo, skyMat);
+    this.scene.add(this.skyMesh);
+  }
+
   update(delta, time) {
-    // Animate Torch Flickering
+    // Torch flicker
     this.torches.forEach((torch, i) => {
       const flicker = Math.sin(time * 12 + i * 2.5) * 0.35 + Math.cos(time * 7 + i) * 0.2;
       torch.light.intensity = Math.max(0.8, torch.baseIntensity + flicker);
       torch.flame.scale.y = 1.0 + flicker * 0.3;
+    });
+
+    // Saffron banner wind wave
+    this.banners.forEach((banner, i) => {
+      banner.rotation.z = Math.sin(time * 3.5 + i) * 0.12;
+      banner.rotation.y = Math.cos(time * 2.0 + i) * 0.15;
     });
   }
 

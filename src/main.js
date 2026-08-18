@@ -6,6 +6,7 @@ import { Radar } from './radar.js';
 import { UIManager } from './ui.js';
 import { audio } from './audio.js';
 import { PointCloudManager } from './pointcloud.js';
+import { PhysicsWorld } from './physics.js';
 
 class YantraxGame {
   constructor() {
@@ -74,7 +75,8 @@ class YantraxGame {
 
   initComponents() {
     this.ui = new UIManager();
-    this.environment = new Environment(this.scene);
+    this.physics = new PhysicsWorld(this.scene);
+    this.environment = new Environment(this.scene, this.physics);
     this.robot = new RobotController(this.scene, false);
     this.relicManager = new RelicManager(this.scene);
     this.radar = new Radar('radar-canvas');
@@ -102,7 +104,7 @@ class YantraxGame {
 
     if (this.ui.levelSelect) this.ui.levelSelect.value = levelId;
     this.ui.showToast(`Switched to: ${levelNames[levelId]}`);
-    this.ui.showDialogue(`Now exploring ${levelNames[levelId]}. Discover and preserve all relics.`, 5000);
+    this.ui.showDialogue(`Now exploring ${levelNames[levelId]}. Traverse ramps and inspect cultural relics.`, 5000);
   }
 
   cycleTimeOfDay() {
@@ -142,9 +144,9 @@ class YantraxGame {
       if (loadingPercentage) loadingPercentage.textContent = `${progress}%`;
 
       if (progress === 50) {
-        if (loadingStatus) loadingStatus.textContent = 'LOADING 3D YANTRAX CHASSIS & SENSORS...';
+        if (loadingStatus) loadingStatus.textContent = 'INITIALIZING 3D PHYSICS & RAYCAST SUSPENSION...';
       } else if (progress === 75) {
-        if (loadingStatus) loadingStatus.textContent = 'INITIALIZING MULTI-LEVEL BIOMES & SLAM CLOUD...';
+        if (loadingStatus) loadingStatus.textContent = 'GENERATING 3D RAMPS & PUSHABLE DEBRIS...';
       } else if (progress >= 100) {
         clearInterval(interval);
         if (loadingStatus) loadingStatus.textContent = 'SYSTEM READY [ONLINE]';
@@ -165,7 +167,7 @@ class YantraxGame {
           }, 500);
         }
         this.isStarted = true;
-        this.ui.showDialogue('Yantrax autonomous multi-biome system online. Ready for heritage exploration.', 5000);
+        this.ui.showDialogue('Physics engine online. 3D ramps, dynamic debris pushing, and suspension active.', 5000);
       });
     }
   }
@@ -178,11 +180,9 @@ class YantraxGame {
       if (this.ui.relicViewer) this.ui.relicViewer.resize();
     });
 
-    // Keyboard controls
     window.addEventListener('keydown', (e) => {
       if (!this.isStarted) return;
 
-      // Ignore game controls if typing in CLI input
       if (document.activeElement === this.ui.cliInput) {
         if (e.key === 'Escape') {
           this.ui.toggleCli(false);
@@ -194,7 +194,6 @@ class YantraxGame {
 
       const key = e.key.toLowerCase();
 
-      // Movement keys
       if (key === 'w' || key === 'arrowup') {
         this.keys.forward = true;
         if (this.robot.autoMode !== 'MANUAL') this.robot.cancelAutonomous();
@@ -212,60 +211,49 @@ class YantraxGame {
         if (this.robot.autoMode !== 'MANUAL') this.robot.cancelAutonomous();
       }
 
-      // Space or E: LiDAR Pulse
       if (e.code === 'Space' || key === 'e') {
         e.preventDefault();
         this.triggerLidar();
       }
 
-      // F: Scan & Archive Relic
       if (key === 'f') {
         this.scanAndArchiveRelic();
       }
 
-      // C: Switch Camera
       if (key === 'c') {
         this.cycleCamera();
       }
 
-      // N: Cycle Day / Sunset / Night
       if (key === 'n') {
         this.cycleTimeOfDay();
       }
 
-      // M: Toggle Companion Robot (Fleet Mode)
       if (key === 'm') {
         this.toggleCompanionRobot();
       }
 
-      // 1, 2, 3: Quick Switch Levels
       if (key === '1') this.switchLevel('hampi');
       if (key === '2') this.switchLevel('ajanta');
       if (key === '3') this.switchLevel('nalanda');
 
-      // P: Autonomous Patrol Mode
       if (key === 'p') {
         this.startPatrol();
       }
 
-      // H: Auto-Dock at Solar Base
       if (key === 'h') {
         this.startDocking();
       }
 
-      // / or T: Toggle Interactive CLI
       if (key === '/' || key === 't') {
         e.preventDefault();
         this.ui.toggleCli();
       }
 
-      // R: Reset robot
       if (key === 'r') {
         this.robot.resetPosition();
         this.ui.showToast('Robot position reset to origin');
       }
 
-      // Escape: Cancel autonomous / close modals
       if (e.key === 'Escape') {
         this.robot.cancelAutonomous();
         this.ui.archiveModal.classList.add('hidden');
@@ -282,7 +270,7 @@ class YantraxGame {
       if (key === 'd' || key === 'arrowright') this.keys.right = false;
     });
 
-    // Click-to-Move on 3D Ground
+    // Click-to-Move on Ground or Ramps
     window.addEventListener('pointerdown', (e) => {
       if (!this.isStarted || e.target.closest('#hud') || e.target.closest('#cli-container') || e.target.closest('.modal-card')) return;
       if (e.button !== 0) return;
@@ -295,6 +283,8 @@ class YantraxGame {
       const targetPoint = new THREE.Vector3();
       if (this.raycaster.ray.intersectPlane(groundPlane, targetPoint)) {
         if (Math.abs(targetPoint.x) < 40 && Math.abs(targetPoint.z) < 40) {
+          const terrainH = this.environment.getTerrainHeight(targetPoint.x, targetPoint.z);
+          targetPoint.y = terrainH;
           this.robot.setAutonomousDestination(targetPoint, `(${targetPoint.x.toFixed(1)}, ${targetPoint.z.toFixed(1)})`);
           this.ui.showToast(`Autonomous waypoint set: (${targetPoint.x.toFixed(1)}, ${targetPoint.z.toFixed(1)})`);
         }
@@ -392,7 +382,6 @@ class YantraxGame {
 
     this.ui.logCli(`$ ${cmd}`, 'cmd');
 
-    // Custom level & time commands in CLI
     const lower = cmd.toLowerCase();
     if (lower.startsWith('level') || lower === 'hampi' || lower === 'ajanta' || lower === 'nalanda') {
       if (lower.includes('hampi') || lower === 'hampi') this.switchLevel('hampi');
@@ -431,7 +420,7 @@ class YantraxGame {
   startPatrol() {
     this.robot.startAutonomousPatrol(this.relicManager);
     this.ui.showToast('🤖 Autonomous Heritage Patrol activated!');
-    this.ui.showDialogue('Autonomous patrol initiated. Navigating to ancient cultural exhibits.', 4500);
+    this.ui.showDialogue('Autonomous patrol initiated. Navigating across ramps and ancient exhibits.', 4500);
   }
 
   startDocking() {
@@ -519,7 +508,7 @@ class YantraxGame {
   triggerLidar() {
     const pulsed = this.robot.triggerLidarPulse(this.relicManager, this.pointCloud, this.environment);
     if (pulsed) {
-      this.ui.showToast('RPLiDAR 360° Wave Emitted! SLAM Point Cloud Updated.');
+      this.ui.showToast('RPLiDAR 360° Wave Emitted! SLAM Point Cloud & Odometry Re-Calibrated.');
     } else if (this.robot.battery < 2.0) {
       this.ui.showToast('Low battery! Return to Solar Charging station to recharge.');
     }
@@ -536,7 +525,6 @@ class YantraxGame {
         this.ui.openRelicModal(closest);
         this.ui.showDialogue(`Identified and digitized: ${closest.data.name}. Origin: ${closest.data.origin}.`, 6000);
 
-        // Check victory
         const remaining = this.relicManager.relics.filter(r => !r.archived).length;
         if (remaining === 0 && !this.isGameOver) {
           this.isGameOver = true;
@@ -596,16 +584,21 @@ class YantraxGame {
   animate() {
     requestAnimationFrame(this.animate);
 
-    const delta = Math.min(this.clock.getDelta(), 0.1);
+    const delta = Math.min(this.clock.getDelta(), 0.05);
     const time = this.clock.getElapsedTime();
 
     if (this.isStarted) {
+      // 1. Update Physics World (Dynamic rigid bodies & pushing)
+      this.physics.update(delta, this.environment, this.robot);
+
+      // 2. Update Robots
       this.robot.update(delta, this.keys, this.environment, this.relicManager, this.pointCloud);
 
       if (this.companionRobot) {
         this.companionRobot.update(delta, this.keys, this.environment, this.relicManager, this.pointCloud, this.robot);
       }
 
+      // 3. Update Environment, Relics, Particles, Radar
       this.environment.update(delta, time);
       this.relicManager.update(delta, time, this.robot.group.position);
       this.pointCloud.update(delta);
