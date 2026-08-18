@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>YANTRAX: Heritage Guardian | 3D Cultural Robotics</title>
+  <meta name="description" content="An autonomous robotic 3D heritage preservation game featuring Yantrax - Robots That Remember What Time Forgets." />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;800;900&family=Rajdhani:wght@500;600;700&family=Inter:wght@300;400;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <!-- 3D Canvas -->
+  <div id="canvas-container"></div>
+
+  <!-- Loading Screen -->
+  <div id="loading-screen" class="loading-overlay">
+    <div class="loading-card">
+      <div class="brand-logo">
+        <div class="logo-symbol">
+          <svg viewBox="0 0 100 100" class="logo-svg">
+            <polygon points="50,5 90,25 90,75 50,95 10,75 10,25" fill="none" stroke="currentColor" stroke-width="4" />
+            <circle cx="50" cy="50" r="22" fill="none" stroke="#00f0ff" stroke-width="3" stroke-dasharray="8 4" />
+            <polygon points="50,30 65,65 35,65" fill="#00f0ff" />
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>YANTRAX</h1>
+          <p class="tagline">"Robots That Remember What Time Forgets"</p>
+        </div>
+      </div>
+
+      <div class="loading-progress-container">
+        <div class="progress-info">
+          <span id="loading-status">INITIALIZING JETSON ORIN NANO & ROS 2...</span>
+          <span id="loading-percentage">0%</span>
+        </div>
+        <div class="progress-bar-bg">
+          <div id="progress-bar-fill" class="progress-bar-fill"></div>
+        </div>
+      </div>
+
+      <div class="specs-grid">
+        <div class="spec-item"><span class="spec-label">CORE</span><span class="spec-val">Jetson Orin 8GB</span></div>
+        <div class="spec-item"><span class="spec-label">PERCEPTION</span><span class="spec-val">RPLidar A1 + YOLOv8</span></div>
+        <div class="spec-item"><span class="spec-label">VOICE AI</span><span class="spec-val">Piper TTS + Whisper</span></div>
+        <div class="spec-item"><span class="spec-label">THEME</span><span class="spec-val">WRO 2026 Robots & Culture</span></div>
+      </div>
+
+      <button id="start-btn" class="btn-start hidden" disabled>INITIALIZE SYSTEM</button>
+    </div>
+  </div>
+
+  <!-- In-Game HUD Layer -->
+  <div id="hud" class="hud-overlay">
+    <!-- Top Bar -->
+    <header class="hud-header">
+      <div class="hud-left">
+        <div class="system-badge">
+          <div class="status-indicator live"></div>
+          <span class="system-title">YANTRAX-01 [ROS2 HUMBLE]</span>
+        </div>
+        <div class="stats-row">
+          <div class="stat-box">
+            <span class="stat-name">BATTERY</span>
+            <div class="battery-meter">
+              <div id="battery-fill" class="battery-fill" style="width: 100%;"></div>
+            </div>
+            <span id="battery-text" class="stat-value">100%</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-name">SCANNER</span>
+            <span id="scanner-status" class="stat-value active-val">LiDAR READY</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="hud-center">
+        <div class="mission-banner">
+          <span class="mission-label">ACTIVE MISSION:</span>
+          <span class="mission-name">ANCIENT HAMPI RUINS EXPLORATION</span>
+        </div>
+        <div class="relic-counter">
+          <span>RELICS ARCHIVED:</span>
+          <span id="relic-count" class="counter-highlight">0 / 6</span>
+        </div>
+      </div>
+
+      <div class="hud-right">
+        <!-- Mini-Map Radar -->
+        <div class="radar-container">
+          <div class="radar-header">
+            <span>2D SLAM RADAR</span>
+            <span class="radar-range">25m</span>
+          </div>
+          <canvas id="radar-canvas" width="140" height="140"></canvas>
+        </div>
+      </div>
+    </header>
+
+    <!-- Scanner Reticle & Target HUD -->
+    <div id="scanner-reticle" class="scanner-reticle">
+      <div class="reticle-circle"></div>
+      <div class="reticle-lines"></div>
+      <div id="target-info-box" class="target-info-box hidden">
+        <div class="target-header">
+          <span class="target-tag">[YOLOv8 AI VISION]</span>
+          <span id="target-confidence" class="target-conf">98.4% CONF</span>
+        </div>
+        <div id="target-title" class="target-title">Ancient Chola Bronze</div>
+        <div id="target-action-prompt" class="target-action">PRESS [F] TO ARCHIVE RELIC</div>
+      </div>
+    </div>
+
+    <!-- Live AI Dialogue / Piper TTS Subtitles -->
+    <div id="voice-dialogue" class="voice-dialogue hidden">
+      <div class="dialogue-avatar">
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+          <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+          <line x1="12" y1="19" x2="12" y2="22" />
+        </svg>
+      </div>
+      <div class="dialogue-content">
+        <div class="dialogue-speaker">YANTRAX AI VOICE [PIPER TTS]:</div>
+        <div id="dialogue-text" class="dialogue-text">"Scanning surroundings with RPLidar A1..."</div>
+      </div>
+    </div>
+
+    <!-- Notification Toast -->
+    <div id="toast" class="hud-toast hidden"></div>
+
+    <!-- Bottom Controls & Key Guides -->
+    <footer class="hud-footer">
+      <div class="controls-guide">
+        <div class="key-pill"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>Drive</span></div>
+        <div class="key-pill"><kbd>SPACE</kbd> / <kbd>E</kbd><span>LiDAR Wave</span></div>
+        <div class="key-pill"><kbd>F</kbd><span>AI Scan / Archive</span></div>
+        <div class="key-pill"><kbd>C</kbd><span>Switch Camera</span></div>
+        <div class="key-pill"><kbd>R</kbd><span>Reset Robot</span></div>
+      </div>
+
+      <div class="view-controls">
+        <button id="cam-btn" class="hud-btn" title="Change Camera View">📷 CAM (<span id="cam-name">3RD</span>)</button>
+        <button id="lidar-btn" class="hud-btn pulse-btn" title="Emit LiDAR SLAM Wave">📡 LIDAR WAVE [SPACE]</button>
+        <button id="journal-btn" class="hud-btn" title="View Heritage Archive">📜 ARCHIVE (<span id="journal-count">0</span>)</button>
+      </div>
+    </footer>
+
+    <!-- Mobile Virtual Joystick & Touch Controls -->
+    <div id="mobile-controls" class="mobile-controls">
+      <div id="joystick-zone" class="joystick-zone">
+        <div id="joystick-knob" class="joystick-knob"></div>
+      </div>
+      <div class="mobile-actions">
+        <button id="mobile-lidar-btn" class="mobile-action-btn">📡<br><span>LIDAR</span></button>
+        <button id="mobile-scan-btn" class="mobile-action-btn primary-btn">🔍<br><span>SCAN</span></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Relic Inspection / National Archive Modal -->
+  <div id="archive-modal" class="modal-overlay hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div class="modal-title-wrap">
+          <span class="modal-tag">INDIAN NATIONAL DIGITAL ARCHIVE (ASI & NMMA)</span>
+          <h2 id="modal-relic-title">Relic Archive</h2>
+        </div>
+        <button id="modal-close-btn" class="modal-close-btn">&times;</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="modal-media-col">
+          <div id="modal-relic-preview" class="relic-preview-box"></div>
+          <div class="relic-metadata-grid">
+            <div class="meta-item"><span class="meta-label">ERA / PERIOD</span><span id="modal-era" class="meta-val">-</span></div>
+            <div class="meta-item"><span class="meta-label">ORIGIN</span><span id="modal-origin" class="meta-val">-</span></div>
+            <div class="meta-item"><span class="meta-label">MATERIAL</span><span id="modal-material" class="meta-val">-</span></div>
+            <div class="meta-item"><span class="meta-label">DIGITIZED BY</span><span class="meta-val">Yantrax AI Vision</span></div>
+          </div>
+        </div>
+        <div class="modal-info-col">
+          <h3>Historical Analysis & Cultural Significance</h3>
+          <p id="modal-relic-desc" class="relic-description"></p>
+          <div class="ocr-box">
+            <div class="ocr-header">
+              <span>TESSERACT OCR TRANSLATION</span>
+              <span class="ocr-lang">Sanskrit / Brahmi &rarr; English</span>
+            </div>
+            <p id="modal-relic-ocr" class="ocr-text"></p>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <div class="modal-badge">&#10004; Verified by Archaeological Survey of India Digital Archive</div>
+        <button id="modal-confirm-btn" class="btn-confirm">CLOSE ARCHIVE</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Victory / Completion Modal -->
+  <div id="victory-modal" class="modal-overlay hidden">
+    <div class="modal-card victory-card">
+      <div class="victory-icon">&#127942;</div>
+      <h2>HERITAGE SITE DOCUMENTED!</h2>
+      <p class="victory-sub">All ancient relics successfully discovered, scanned, and digitized by Yantrax.</p>
+      <div class="victory-stats">
+        <div class="v-stat"><span class="v-val" id="v-relics">6/6</span><span class="v-label">Relics Saved</span></div>
+        <div class="v-stat"><span class="v-val" id="v-battery">92%</span><span class="v-label">Battery Remaining</span></div>
+        <div class="v-stat"><span class="v-val">100%</span><span class="v-label">SLAM Precision</span></div>
+      </div>
+      <button id="restart-game-btn" class="btn-start">EXPLORE AGAIN</button>
+    </div>
+  </div>
+
+  <!-- Main JavaScript Bundle -->
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
