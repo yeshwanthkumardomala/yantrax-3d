@@ -41,11 +41,15 @@ export class Environment {
     while (this.envGroup.children.length > 0) {
       const obj = this.envGroup.children[0];
       this.envGroup.remove(obj);
-      if (obj.geometry) obj.geometry.dispose();
-      if (obj.material) {
-        if (Array.isArray(obj.material)) obj.material.forEach(m => m.dispose());
-        else obj.material.dispose();
-      }
+      obj.traverse(child => {
+        if (child.isMesh) {
+          if (child.geometry) child.geometry.dispose();
+          if (child.material) {
+            if (Array.isArray(child.material)) child.material.forEach(m => m.dispose());
+            else child.material.dispose();
+          }
+        }
+      });
     }
   }
 
@@ -187,17 +191,15 @@ export class Environment {
     // Raised Grand Temple Pavilion Terrace at North (Height: 2.2m)
     this.addPlatform(0, -28, 22, 16, 2.2, stoneMat);
 
-    // North Incline Ramp Leading Up to Pavilion (Ascends from z=-14 to z=-20, Height: 0 to 2.2m)
+    // North Incline Ramp Leading Up to Pavilion (Height: 0 to 2.2m)
     this.addRamp(0, -14, 0, -20, 6.0, 0.0, 2.2, 'z', pathMat);
 
     // East Elevated Look-Out Plinth (Height: 1.6m)
     this.addPlatform(26, 0, 14, 16, 1.6, stoneMat);
-    // East Access Ramp
     this.addRamp(15, 0, 20, 0, 5.0, 0.0, 1.6, 'x', pathMat);
 
     // West Elevated Look-Out Plinth (Height: 1.6m)
     this.addPlatform(-26, 0, 14, 16, 1.6, stoneMat);
-    // West Access Ramp
     this.addRamp(-15, 0, -20, 0, 5.0, 0.0, 1.6, 'x', pathMat);
 
     // Shrine Canopy on Top of Terrace
@@ -220,14 +222,14 @@ export class Environment {
       { x: -10, z: -10 }, { x: 10, z: -10 },
       { x: -10, z: 10 },  { x: 10, z: 10 },
       { x: -18, z: 26 },  { x: 18, z: 26 },
-      { x: -7, z: -28, y: 2.2 }, { x: 7, z: -28, y: 2.2 } // Pillars on terrace
+      { x: -7, z: -28, y: 2.2 }, { x: 7, z: -28, y: 2.2 }
     ];
 
     pillarPositions.forEach(pos => {
       this.createTemplePillar(pos.x, pos.z, stoneMat, carvedMat, pos.y || 0);
     });
 
-    // Flowing Temple Banners (Cloth simulation)
+    // Flowing Temple Banners
     this.createTempleBanners();
 
     // Trees
@@ -336,7 +338,7 @@ export class Environment {
   spawnDynamicPhysicsObjects(levelId) {
     if (!this.physicsWorld) return;
 
-    // 1. Excavation Wooden Crates (Mass: 1.5kg, pushable)
+    // 1. Excavation Wooden Crates
     const crateMat = new THREE.MeshStandardMaterial({
       color: 0xa06d44,
       roughness: 0.8,
@@ -371,7 +373,7 @@ export class Environment {
       });
     });
 
-    // 2. Ancient Pottery Jars / Terracotta Urns (Mass: 0.8kg, bouncy)
+    // 2. Ancient Pottery Jars
     const jarMat = new THREE.MeshStandardMaterial({
       color: 0xc86432,
       roughness: 0.6,
@@ -431,7 +433,6 @@ export class Environment {
 
   createChaityaPillar(x, z, chaityaMat) {
     const pGroup = new THREE.Group();
-    pGroup.position.set(pos_x => pos_x, 0, pos_z => pos_z);
     pGroup.position.set(x, 0, z);
 
     const base = new THREE.Mesh(new THREE.OctahedronGeometry(1.6, 0), chaityaMat);
@@ -462,7 +463,7 @@ export class Environment {
     ];
 
     const clothMat = new THREE.MeshStandardMaterial({
-      color: 0xff6600, // Vibrant saffron
+      color: 0xff6600,
       side: THREE.DoubleSide,
       roughness: 0.7
     });
@@ -613,8 +614,8 @@ export class Environment {
 
     if (this.skyMesh) {
       this.scene.remove(this.skyMesh);
-      this.skyMesh.geometry.dispose();
-      this.skyMesh.material.dispose();
+      if (this.skyMesh.geometry) this.skyMesh.geometry.dispose();
+      if (this.skyMesh.material) this.skyMesh.material.dispose();
       this.skyMesh = null;
     }
 

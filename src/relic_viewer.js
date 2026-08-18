@@ -39,6 +39,7 @@ export class RelicViewer3D {
     this.previousMousePosition = { x: 0, y: 0 };
     this.rotationSpeed = { x: 0, y: 0.008 };
     this.isWireframe = false;
+    this.isActive = false;
 
     this.setupInteractions();
     this.resize();
@@ -49,23 +50,31 @@ export class RelicViewer3D {
 
   resize() {
     if (!this.container) return;
-    const width = this.container.clientWidth || 260;
-    const height = this.container.clientHeight || 200;
-    this.camera.aspect = width / height;
-    this.camera.updateProjectionMatrix();
-    this.renderer.setSize(width, height);
+    const width = this.container.clientWidth || 280;
+    const height = this.container.clientHeight || 220;
+    if (width > 0 && height > 0) {
+      this.camera.aspect = width / height;
+      this.camera.updateProjectionMatrix();
+      this.renderer.setSize(width, height);
+    }
   }
 
   loadRelic(relicData) {
+    this.isActive = true;
+
     // Clear old mesh
     while (this.meshGroup.children.length > 0) {
       const child = this.meshGroup.children[0];
       this.meshGroup.remove(child);
-      if (child.geometry) child.geometry.dispose();
-      if (child.material) {
-        if (Array.isArray(child.material)) child.material.forEach(m => m.dispose());
-        else child.material.dispose();
-      }
+      child.traverse(c => {
+        if (c.isMesh) {
+          if (c.geometry) c.geometry.dispose();
+          if (c.material) {
+            if (Array.isArray(c.material)) c.material.forEach(m => m.dispose());
+            else c.material.dispose();
+          }
+        }
+      });
     }
 
     const mesh = this.createRelicGeometry(relicData);
@@ -174,9 +183,11 @@ export class RelicViewer3D {
 
   animate() {
     requestAnimationFrame(this.animate);
-    if (!this.isDragging) {
-      this.meshGroup.rotation.y += this.rotationSpeed.y;
+    if (this.isActive) {
+      if (!this.isDragging) {
+        this.meshGroup.rotation.y += this.rotationSpeed.y;
+      }
+      this.renderer.render(this.scene, this.camera);
     }
-    this.renderer.render(this.scene, this.camera);
   }
 }

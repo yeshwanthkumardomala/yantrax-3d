@@ -56,6 +56,9 @@ export class UIManager {
   setupModalListeners() {
     const closeModal = () => {
       this.archiveModal.classList.add('hidden');
+      if (this.relicViewer) {
+        this.relicViewer.isActive = false;
+      }
     };
 
     if (this.modalCloseBtn) this.modalCloseBtn.onclick = closeModal;
@@ -183,12 +186,15 @@ export class UIManager {
     this.modalDesc.textContent = relic.data.description;
     this.modalOcr.textContent = relic.data.ocrText;
 
-    // Load 3D model into interactive inspection viewport
+    this.archiveModal.classList.remove('hidden');
+
+    // Load 3D model after modal is visible to ensure correct canvas aspect ratio
     if (this.relicViewer) {
       this.relicViewer.loadRelic(relic.data);
+      requestAnimationFrame(() => {
+        this.relicViewer.resize();
+      });
     }
-
-    this.archiveModal.classList.remove('hidden');
   }
 
   showVictory(relicsSaved, battery) {

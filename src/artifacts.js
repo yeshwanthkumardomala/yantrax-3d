@@ -207,7 +207,7 @@ export const LEVEL_RELIC_DATABASES = {
       origin: 'Ancient Taxila University Vault',
       material: 'High Purity Punch-Marked Silver',
       description: 'Symbolic trade coin marked with the five-arm symbol, solar wheel, and mountain peak emblems used by ancient scholars.',
-      ocrText: 'कारborder: षण — "Standard currency of commerce and scholarly stipends across ancient Bharat."',
+      ocrText: 'कार्षापण — "Standard currency of commerce and scholarly stipends across ancient Bharat."',
       position: { x: 0, y: 0, z: -26 },
       color: 0xe2e8f0,
       shape: 'coin_medallion'
@@ -238,10 +238,19 @@ export class RelicManager {
   }
 
   loadLevelRelics(levelId) {
-    // Clear old relic meshes
+    // Deep WebGL GPU memory cleanup
     while (this.group.children.length > 0) {
       const item = this.group.children[0];
       this.group.remove(item);
+      item.traverse(child => {
+        if (child.isMesh) {
+          if (child.geometry) child.geometry.dispose();
+          if (child.material) {
+            if (Array.isArray(child.material)) child.material.forEach(m => m.dispose());
+            else child.material.dispose();
+          }
+        }
+      });
     }
     this.relics = [];
 
@@ -298,42 +307,15 @@ export class RelicManager {
       beaconBeam.position.y = 12.5;
       itemGroup.add(beaconBeam);
 
-      // 4. Floor Halo Ring
-      const haloGeo = new THREE.RingGeometry(1.5, 1.8, 32);
-      const haloMat = new THREE.MeshBasicMaterial({
-        color: 0x00f0ff,
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: 0.8
-      });
-      const halo = new THREE.Mesh(haloGeo, haloMat);
-      halo.rotation.x = -Math.PI / 2;
-      halo.position.y = 0.06;
-      itemGroup.add(halo);
-
-      // 5. Procedural 3D Relic Mesh
-      const relicMesh = this.createProceduralMesh(data);
-      relicMesh.position.y = 2.1;
-      relicMesh.castShadow = true;
+      // 4. Cultural Relic 3D Object
+      const relicMesh = this.createRelicMesh(data);
+      relicMesh.position.y = 1.8;
       itemGroup.add(relicMesh);
 
-      // 6. 3D YOLO Bounding Box Outline
-      const bboxGeo = new THREE.BoxGeometry(2.6, 3.2, 2.6);
-      const bboxEdges = new THREE.EdgesGeometry(bboxGeo);
-      const bboxMat = new THREE.LineBasicMaterial({
-        color: 0x00f0ff,
-        transparent: true,
-        opacity: 0.0,
-        linewidth: 2
-      });
-      const bbox = new THREE.LineSegments(bboxEdges, bboxMat);
-      bbox.position.y = 1.9;
-      itemGroup.add(bbox);
-
-      // 7. Exhibit Spotlight
-      const light = new THREE.PointLight(data.color, 1.8, 8);
-      light.position.y = 2.2;
-      itemGroup.add(light);
+      // 5. Detection Point Light
+      const relicLight = new THREE.PointLight(data.color, 1.2, 8);
+      relicLight.position.y = 2.2;
+      itemGroup.add(relicLight);
 
       this.group.add(itemGroup);
 
@@ -341,136 +323,127 @@ export class RelicManager {
         data,
         group: itemGroup,
         relicMesh,
-        halo,
-        bbox,
-        bboxMat,
-        light,
         beaconBeam,
-        position: new THREE.Vector3(data.position.x, 0, data.position.z),
+        light: relicLight,
+        position: itemGroup.position,
         discovered: false,
         archived: false,
-        scannedPulseTime: 0
+        highlightTimer: 0
       });
     });
   }
 
-  createProceduralMesh(data) {
+  createRelicMesh(data) {
+    const mat = new THREE.MeshStandardMaterial({
+      color: data.color,
+      roughness: 0.3,
+      metalness: 0.75,
+      emissive: data.color,
+      emissiveIntensity: 0.15
+    });
+
     if (data.shape === 'ring_statue') {
-      const group = new THREE.Group();
-      const ringGeo = new THREE.TorusGeometry(0.55, 0.08, 16, 32);
-      const centerGeo = new THREE.ConeGeometry(0.25, 0.7, 8);
-      const armsGeo = new THREE.CylinderGeometry(0.06, 0.06, 0.6, 8);
-      const mat = new THREE.MeshStandardMaterial({ color: data.color, metalness: 0.85, roughness: 0.25 });
-
-      const ring = new THREE.Mesh(ringGeo, mat);
-      const center = new THREE.Mesh(centerGeo, mat);
-      const arm1 = new THREE.Mesh(armsGeo, mat);
-      arm1.rotation.z = Math.PI / 3;
-      const arm2 = new THREE.Mesh(armsGeo, mat);
-      arm2.rotation.z = -Math.PI / 3;
-
-      group.add(ring);
-      group.add(center);
-      group.add(arm1);
-      group.add(arm2);
-      return group;
+      const g = new THREE.Group();
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.7, 0.08, 16, 32), mat);
+      const body = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.9, 8), mat);
+      const armL = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.75, 8), mat);
+      armL.rotation.z = Math.PI / 3;
+      const armR = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.75, 8), mat);
+      armR.rotation.z = -Math.PI / 3;
+      g.add(ring);
+      g.add(body);
+      g.add(armL);
+      g.add(armR);
+      g.castShadow = true;
+      return g;
     } else if (data.shape === 'pillar') {
-      const group = new THREE.Group();
-      const pGeo = new THREE.CylinderGeometry(0.22, 0.28, 1.0, 16);
-      const topGeo = new THREE.BoxGeometry(0.55, 0.25, 0.55);
-      const lionGeo = new THREE.OctahedronGeometry(0.25, 0);
-      const mat = new THREE.MeshStandardMaterial({ color: data.color, metalness: 0.4, roughness: 0.4 });
-
-      const p = new THREE.Mesh(pGeo, mat);
-      const top = new THREE.Mesh(topGeo, mat);
-      top.position.y = 0.55;
-      const lion = new THREE.Mesh(lionGeo, mat);
-      lion.position.y = 0.85;
-
-      group.add(p);
-      group.add(top);
-      group.add(lion);
-      return group;
+      const g = new THREE.Group();
+      const p = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.4, 1.4, 16), mat);
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.3, 0.8), mat);
+      cap.position.y = 0.8;
+      const lion = new THREE.Mesh(new THREE.OctahedronGeometry(0.35, 0), mat);
+      lion.position.y = 1.2;
+      g.add(p);
+      g.add(cap);
+      g.add(lion);
+      g.castShadow = true;
+      return g;
     } else if (data.shape === 'seal_tablet') {
-      const geo = new THREE.BoxGeometry(0.7, 0.7, 0.22);
-      const mat = new THREE.MeshStandardMaterial({ color: data.color, metalness: 0.15, roughness: 0.3 });
-      return new THREE.Mesh(geo, mat);
+      const tablet = new THREE.Mesh(new THREE.BoxGeometry(1.0, 1.0, 0.3), mat);
+      tablet.castShadow = true;
+      return tablet;
     } else if (data.shape === 'scroll') {
-      const group = new THREE.Group();
-      const roll1 = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.9, 16), new THREE.MeshStandardMaterial({ color: data.color, roughness: 0.6 }));
-      roll1.rotation.z = Math.PI / 3;
-      group.add(roll1);
-      return group;
+      const g = new THREE.Group();
+      const roll1 = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 1.2, 16), mat);
+      roll1.rotation.z = Math.PI / 4;
+      g.add(roll1);
+      g.castShadow = true;
+      return g;
     } else if (data.shape === 'wheel') {
-      const group = new THREE.Group();
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.1, 16, 24), new THREE.MeshStandardMaterial({ color: data.color, metalness: 0.4, roughness: 0.5 }));
-      const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.2, 12), new THREE.MeshStandardMaterial({ color: 0xffd700, metalness: 0.8 }));
+      const g = new THREE.Group();
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.7, 0.12, 16, 24), mat);
+      const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.25, 12), mat);
       hub.rotation.x = Math.PI / 2;
-      group.add(ring);
-      group.add(hub);
-      return group;
+      g.add(ring);
+      g.add(hub);
+      g.castShadow = true;
+      return g;
     } else {
-      const geo = new THREE.CylinderGeometry(0.45, 0.45, 0.1, 32);
-      const mat = new THREE.MeshStandardMaterial({ color: data.color, metalness: 0.95, roughness: 0.15 });
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.rotation.x = Math.PI / 4;
-      return mesh;
+      const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 0.12, 32), mat);
+      coin.rotation.x = Math.PI / 4;
+      coin.castShadow = true;
+      return coin;
     }
   }
 
-  update(delta, time, robotPos) {
+  update(delta, time, robotPosition) {
     this.relics.forEach(relic => {
-      if (relic.relicMesh) {
-        relic.relicMesh.rotation.y += delta * 0.9;
-        relic.relicMesh.position.y = 2.1 + Math.sin(time * 2.5 + relic.position.x) * 0.1;
-      }
+      // Gentle float & spin
+      relic.relicMesh.rotation.y += delta * 0.8;
+      relic.relicMesh.position.y = 1.8 + Math.sin(time * 2.2 + relic.position.x) * 0.12;
 
-      const dist = relic.position.distanceTo(robotPos);
-      const inDetectionRange = dist < 5.5;
-
-      if (relic.archived) {
-        relic.bboxMat.color.setHex(0x06d6a0);
-        relic.bboxMat.opacity = 0.6;
-        relic.halo.material.color.setHex(0x06d6a0);
-        relic.beaconBeam.material.color.setHex(0x06d6a0);
-        relic.beaconBeam.material.opacity = 0.15;
-      } else if (inDetectionRange) {
-        relic.bboxMat.color.setHex(0xffb703);
-        relic.bboxMat.opacity = 0.95;
-        relic.halo.material.color.setHex(0xffb703);
-        relic.beaconBeam.material.color.setHex(0xffb703);
-        relic.beaconBeam.material.opacity = 0.5;
-      } else if (time - relic.scannedPulseTime < 6.0) {
-        const alpha = 1.0 - (time - relic.scannedPulseTime) / 6.0;
-        relic.bboxMat.color.setHex(0x00f0ff);
-        relic.bboxMat.opacity = alpha * 0.85;
+      // Pulse beacon beam
+      if (!relic.archived) {
+        relic.beaconBeam.visible = true;
+        relic.beaconBeam.material.opacity = 0.25 + Math.sin(time * 4) * 0.15;
       } else {
-        relic.bboxMat.opacity = 0.0;
-        relic.beaconBeam.material.color.setHex(0x00f0ff);
-        relic.beaconBeam.material.opacity = 0.25;
+        relic.beaconBeam.visible = false;
+      }
+
+      // Check proximity for HUD targeting
+      const dist = robotPosition.distanceTo(relic.position);
+      if (dist < 4.5 && !relic.discovered) {
+        relic.discovered = true;
+      }
+
+      if (relic.highlightTimer > 0) {
+        relic.highlightTimer -= delta;
       }
     });
   }
 
-  triggerLidarHighlight(waveCenter, waveRadius, time) {
+  triggerLidarHighlight(pulseCenter, pulseRadius, currentTime) {
     this.relics.forEach(relic => {
-      const dist = relic.position.distanceTo(waveCenter);
-      if (Math.abs(dist - waveRadius) < 3.5) {
-        relic.scannedPulseTime = time;
+      const dist = pulseCenter.distanceTo(relic.position);
+      if (Math.abs(dist - pulseRadius) < 2.0) {
+        relic.highlightTimer = 1.5;
+        relic.discovered = true;
       }
     });
   }
 
-  getClosestRelic(robotPos, maxDist = 5.0) {
+  getClosestRelic(pos, maxDist = 5.0) {
     let closest = null;
-    let minD = maxDist;
-    for (const relic of this.relics) {
-      const d = relic.position.distanceTo(robotPos);
-      if (d < minD) {
-        minD = d;
-        closest = relic;
+    let minDist = maxDist;
+
+    this.relics.forEach(r => {
+      const dist = pos.distanceTo(r.position);
+      if (dist < minDist) {
+        minDist = dist;
+        closest = r;
       }
-    }
+    });
+
     return closest;
   }
 }

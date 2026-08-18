@@ -11,6 +11,11 @@ export class PointCloudManager {
     this.colors = new Float32Array(this.maxPoints * 3);
     this.lifetimes = new Float32Array(this.maxPoints);
 
+    // Initialize all points below ground
+    for (let i = 0; i < this.maxPoints; i++) {
+      this.positions[i * 3 + 1] = -999;
+    }
+
     geometry.setAttribute('position', new THREE.BufferAttribute(this.positions, 3));
     geometry.setAttribute('color', new THREE.BufferAttribute(this.colors, 3));
 
@@ -43,19 +48,19 @@ export class PointCloudManager {
       this.positions[idx + 1] = y;
       this.positions[idx + 2] = z;
 
-      // Color coding: green near ground, bright cyan in midair, gold near obstacles
+      // Color coding: bright cyan in open air, amber/gold near obstacles
       const isObstacle = environment.checkCollision(new THREE.Vector3(x, y, z), 0.5);
       if (isObstacle) {
-        this.colors[idx] = 1.0;     // R
-        this.colors[idx + 1] = 0.7; // G
-        this.colors[idx + 2] = 0.0; // B
+        this.colors[idx] = 1.0;
+        this.colors[idx + 1] = 0.7;
+        this.colors[idx + 2] = 0.0;
       } else {
-        this.colors[idx] = 0.0;     // R
-        this.colors[idx + 1] = 0.95;// G
-        this.colors[idx + 2] = 1.0; // B
+        this.colors[idx] = 0.0;
+        this.colors[idx + 1] = 0.95;
+        this.colors[idx + 2] = 1.0;
       }
 
-      this.lifetimes[this.currentCount] = 8.0; // 8 seconds persistence
+      this.lifetimes[this.currentCount] = 8.0;
       this.currentCount++;
     }
 
@@ -64,18 +69,28 @@ export class PointCloudManager {
   }
 
   update(delta) {
-    // Fade points over time
-    let active = false;
+    let changed = false;
     for (let i = 0; i < this.maxPoints; i++) {
       if (this.lifetimes[i] > 0) {
         this.lifetimes[i] -= delta;
-        active = true;
+        if (this.lifetimes[i] <= 0) {
+          this.positions[i * 3 + 1] = -999; // Move expired point out of view
+          changed = true;
+        }
       }
+    }
+
+    if (changed) {
+      this.pointsMesh.geometry.attributes.position.needsUpdate = true;
     }
   }
 
   clear() {
-    this.positions.fill(0);
+    for (let i = 0; i < this.maxPoints; i++) {
+      this.positions[i * 3] = 0;
+      this.positions[i * 3 + 1] = -999;
+      this.positions[i * 3 + 2] = 0;
+    }
     this.colors.fill(0);
     this.lifetimes.fill(0);
     this.currentCount = 0;

@@ -15,7 +15,7 @@ export class PhysicsWorld {
       invMass: (options.mass || 1.0) > 0 ? 1.0 / (options.mass || 1.0) : 0,
       radius: options.radius || 0.6,
       halfSize: options.halfSize || new THREE.Vector3(0.5, 0.5, 0.5),
-      type: options.type || 'box', // 'box', 'cylinder', 'sphere'
+      type: options.type || 'box',
       position: mesh.position,
       velocity: new THREE.Vector3(0, 0, 0),
       angularVelocity: new THREE.Vector3(0, 0, 0),
@@ -65,7 +65,7 @@ export class PhysicsWorld {
       b.mesh.rotation.y += b.angularVelocity.y * fixedDelta;
       b.mesh.rotation.z += b.angularVelocity.z * fixedDelta;
 
-      // Angular & linear velocity air damping
+      // Air damping
       b.velocity.x *= 0.96;
       b.velocity.z *= 0.96;
       b.angularVelocity.multiplyScalar(0.92);
@@ -91,7 +91,6 @@ export class PhysicsWorld {
         // Align slightly with terrain slope normal
         const normal = environment.getTerrainNormal(b.position.x, b.position.z);
         if (normal.y < 0.98) {
-          // Slide down steep slopes
           b.velocity.x += normal.x * -this.gravity * fixedDelta * 0.4;
           b.velocity.z += normal.z * -this.gravity * fixedDelta * 0.4;
         }
@@ -121,6 +120,10 @@ export class PhysicsWorld {
     if (!robot || body.isStatic) return;
 
     const robotPos = robot.group.position;
+    // Check vertical distance to avoid pushing across different platform tiers
+    const dy = Math.abs(body.position.y - robotPos.y);
+    if (dy > 1.8) return;
+
     const dx = body.position.x - robotPos.x;
     const dz = body.position.z - robotPos.z;
     const dist = Math.hypot(dx, dz);
@@ -154,6 +157,9 @@ export class PhysicsWorld {
 
   resolveBodyCollision(b1, b2) {
     if (b1.isStatic && b2.isStatic) return;
+
+    const dy = Math.abs(b2.position.y - b1.position.y);
+    if (dy > 1.5) return;
 
     const dx = b2.position.x - b1.position.x;
     const dz = b2.position.z - b1.position.z;

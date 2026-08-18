@@ -9,7 +9,12 @@ class AudioManager {
   }
 
   init() {
-    if (this.ctx) return;
+    if (this.ctx) {
+      if (this.ctx.state === 'suspended') {
+        this.ctx.resume();
+      }
+      return;
+    }
     const AudioContext = window.AudioContext || window.webkitAudioContext;
     this.ctx = new AudioContext();
     this.setupMotorSound();
@@ -31,6 +36,8 @@ class AudioManager {
 
   updateMotorSound(speed) {
     if (!this.ctx || !this.motorGain || !this.motorOsc) return;
+    if (this.ctx.state === 'suspended') this.ctx.resume();
+
     const targetFreq = 40 + Math.abs(speed) * 45;
     const targetGain = Math.min(0.08, Math.abs(speed) * 0.08);
 
@@ -40,6 +47,8 @@ class AudioManager {
 
   playLidarPulse() {
     if (!this.ctx) return;
+    if (this.ctx.state === 'suspended') this.ctx.resume();
+
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
 
@@ -60,7 +69,9 @@ class AudioManager {
 
   playArtifactFound() {
     if (!this.ctx) return;
-    const notes = [523.25, 659.25, 783.99, 1046.50]; // C5, E5, G5, C6
+    if (this.ctx.state === 'suspended') this.ctx.resume();
+
+    const notes = [523.25, 659.25, 783.99, 1046.50];
     notes.forEach((freq, idx) => {
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
@@ -82,6 +93,8 @@ class AudioManager {
 
   playRecharge() {
     if (!this.ctx) return;
+    if (this.ctx.state === 'suspended') this.ctx.resume();
+
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
 
@@ -102,12 +115,19 @@ class AudioManager {
 
   speak(text) {
     if (!('speechSynthesis' in window)) return;
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.pitch = 0.85;
-    utterance.rate = 1.05;
-    utterance.volume = 0.9;
-    window.speechSynthesis.speak(utterance);
+    try {
+      window.speechSynthesis.cancel();
+      if (window.speechSynthesis.paused) {
+        window.speechSynthesis.resume();
+      }
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.pitch = 0.85;
+      utterance.rate = 1.05;
+      utterance.volume = 0.9;
+      window.speechSynthesis.speak(utterance);
+    } catch (e) {
+      console.warn('Speech synthesis error:', e);
+    }
   }
 }
 

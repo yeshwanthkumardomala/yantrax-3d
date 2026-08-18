@@ -84,6 +84,7 @@ class YantraxGame {
   }
 
   switchLevel(levelId) {
+    this.isGameOver = false;
     this.environment.buildLevel(levelId);
     this.relicManager.loadLevelRelics(levelId);
     this.robot.resetPosition();
@@ -257,6 +258,7 @@ class YantraxGame {
       if (e.key === 'Escape') {
         this.robot.cancelAutonomous();
         this.ui.archiveModal.classList.add('hidden');
+        if (this.ui.relicViewer) this.ui.relicViewer.isActive = false;
         this.ui.toggleCli(false);
       }
     });
